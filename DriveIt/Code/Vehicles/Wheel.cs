@@ -28,6 +28,8 @@ namespace DriveIt.Vehicles
         public float wheelHandbrakeForce { get => handbrakeForce; }
         public float wheelRadps { get => radps; }
         public float wheelSlip { get => slip; }
+        public float wheelLongitudinalSlip { get => longitudinalSlip; }
+        public float wheelLateralSlipAngle { get => lateralSlipAngle; }
         public float wheelOptimSlip { get => slip - GRIP_OPTIM_SLIP; }
         public float wheelHighSlip { get => slip - GRIP_HIGH_SLIP; }
         public float wheelFrictionCoeffX { get => frictionCoeffX; }
@@ -69,6 +71,8 @@ namespace DriveIt.Vehicles
         private float frictionCoeffX;
         private float frictionCoeffZ;
         private float slip;
+        private float longitudinalSlip;
+        private float lateralSlipAngle;
         private bool onGround;
         private bool powered;
         private bool steerable;
@@ -107,6 +111,8 @@ namespace DriveIt.Vehicles
             w.frictionCoeffX = ModSettings.GripCoeffK;
             w.frictionCoeffZ = ModSettings.GripCoeffK;
             w.slip = 0.0f;
+            w.longitudinalSlip = 0.0f;
+            w.lateralSlipAngle = 0.0f;
             w.onGround = false;
             w.powered = isPowered;
             w.steerable = isSteerable;
@@ -171,6 +177,8 @@ namespace DriveIt.Vehicles
         {
             if (this.onGround)
             {
+                // Relax wheel speed toward the contact speed using the bounded
+                // normal-load correction from the original drivetrain model.
                 Vector3 prelimContactVel = vehicle.GetRigidbody().GetPointVelocity(this.contactPoint);
                 float radDelta = Vector3.Dot(prelimContactVel, this.tangent) / this.radius - this.radps;
                 this.radps += Mathf.Sign(radDelta) * Mathf.Min(Mathf.Abs(radDelta), this.impulse.y * this.radius * this.frictionCoeffZ / this.moment);
@@ -180,6 +188,8 @@ namespace DriveIt.Vehicles
             this.onGround = false;
             this.impulse = Vector3.zero;
             this.slip = 1.0f;
+            this.longitudinalSlip = 0.0f;
+            this.lateralSlipAngle = 0.0f;
             float normDotUp = Vector3.Dot(this.normal, upVec);
             if (normDotUp > VALID_INCLINE)
             {
@@ -213,8 +223,18 @@ namespace DriveIt.Vehicles
                     this.impulse.y = normalImpulse;
                     this.contactPoint = this.gameObject.transform.TransformPoint(new Vector3(0.0f, -this.radius, 0.0f));
                     this.contactVelocity = vehicle.GetRigidbody().GetPointVelocity(this.contactPoint);
-                    Vector3 flatVel = this.contactVelocity - Vector3.Dot(this.contactVelocity, this.normal) * this.normal;
-                    this.slip = Mathf.Clamp01(Vector3.Magnitude(flatVel - (this.radps * this.radius * this.tangent)) / Mathf.Clamp(flatVel.magnitude, GRIP_SLIP_SPEED_LOW, GRIP_SLIP_SPEED_HIGH));
+                    float longSpeed = Vector3.Dot(this.contactVelocity, this.tangent);
+                    float lateralSpeed = Vector3.Dot(this.contactVelocity, this.binormal);
+                    float speedReference = Mathf.Max(Mathf.Abs(longSpeed), 1.0f);
+
+                    this.longitudinalSlip = (this.radps * this.radius - longSpeed) / speedReference;
+                    this.lateralSlipAngle = Mathf.Atan2(lateralSpeed, speedReference);
+
+                    // Combined slip is retained for effects/debugging, while TCS
+                    // and ABS use longitudinalSlip directly.
+                    this.slip = Mathf.Clamp01(Mathf.Sqrt(
+                        this.longitudinalSlip * this.longitudinalSlip
+                        + Mathf.Tan(this.lateralSlipAngle) * Mathf.Tan(this.lateralSlipAngle)));
                 }
             }
             else

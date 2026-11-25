@@ -613,25 +613,10 @@ namespace DriveIt.Vehicles
         {
             foreach (Wheel wheel in m_wheelObjects)
             {
-                float coeffX = ModSettings.GripCoeffK;
-                float coeffZ = ModSettings.GripCoeffK;
-
-                if (wheel.isOnGround && wheel.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD)
-                {
-                    coeffZ = Mathf.Lerp(ModSettings.GripCoeffS, ModSettings.GripCoeffK, Mathf.Max((wheel.wheelOptimSlip) / (1.0f - Wheel.GRIP_OPTIM_SLIP), 0.0f));
-
-                    coeffX = wheel.isSteerable ? ModSettings.GripCoeffS : ModSettings.GripCoeffK;
-                    coeffX = Mathf.Lerp(ModSettings.GripCoeffS, coeffX, Mathf.Max((wheel.wheelOptimSlip) / (1.0f - Wheel.GRIP_OPTIM_SLIP), 0.0f));
-                }
-                else
-                {
-                    coeffZ = 0.8f * Mathf.Lerp( ModSettings.GripCoeffS, ModSettings.GripCoeffK, wheel.wheelSlip);
-
-                    coeffX = wheel.isSteerable ? ModSettings.GripCoeffS : ModSettings.GripCoeffK;
-                    coeffX = 0.8f * Mathf.Lerp(ModSettings.GripCoeffS, coeffX, wheel.wheelSlip);
-                }
-
-                wheel.SetFriction(coeffX, coeffZ);
+                // Store peak grip here. The tire-force calculation applies the
+                // progressive post-peak sliding response and combined ellipse.
+                float surfaceScale = wheel.isOnGround && wheel.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD ? 1.0f : 0.8f;
+                wheel.SetFriction(surfaceScale * ModSettings.GripCoeffS, surfaceScale * ModSettings.GripCoeffS);
             }
         }
 
@@ -796,9 +781,9 @@ namespace DriveIt.Vehicles
                 {
                     case (int)DriveCommon.TRACTIONCTL_LEVEL.FULL:
                         {
-                            if (w.wheelRadps * wheelTorque > 0.0f)
+                            if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
                             {
-                                wheelTorque *= 1.0f - Mathf.Min(w.wheelSlip / Wheel.GRIP_OPTIM_SLIP, 1.0f);
+                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip) / Wheel.GRIP_OPTIM_SLIP, 1.0f);
                             }
                         }
                         break;
@@ -806,7 +791,7 @@ namespace DriveIt.Vehicles
                         {
                             if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
                             {
-                                wheelTorque *= 1.0f - Mathf.Min(w.wheelSlip, 1.0f);
+                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip), 1.0f);
                             }
                         }
                         break;
@@ -814,7 +799,7 @@ namespace DriveIt.Vehicles
                         {
                             if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
                             {
-                                wheelTorque *= 1.0f - Mathf.Min(w.wheelSlip * 0.5f, 1.0f);
+                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip) * 0.5f, 1.0f);
                             }
                         }
                         break;
@@ -824,7 +809,7 @@ namespace DriveIt.Vehicles
                 }
 
                 // braking ABS
-                float totalBrake = (w.wheelSlip < Wheel.GRIP_OPTIM_SLIP * 0.75f || !ModSettings.BrakingABS || !w.isOnGround) ? m_brake : 0.0f;
+                float totalBrake = (Mathf.Abs(w.wheelLongitudinalSlip) < Wheel.GRIP_OPTIM_SLIP * 0.75f || !ModSettings.BrakingABS || !w.isOnGround) ? m_brake : 0.0f;
 
                 wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(totalBrake * w.wheelBrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
 
@@ -1216,28 +1201,6 @@ namespace DriveIt.Vehicles
                 {
                     Vector3 netImpulse = Vector3.zero;
 
-                    float normalContribution = 0.0f;
-                    foreach (Wheel wAlt in m_wheelObjects)
-                    {
-                        normalContribution += Vector3.Dot(w.wheelGroundNormal, wAlt.wheelGroundNormal) * wAlt.wheelNormalImpulse;
-                    }
-                    if (normalContribution <= DriveCommon.FLOAT_ERROR)
-                    {
-                        continue;
-                    }
-                    normalContribution = w.wheelNormalImpulse / normalContribution;
-
-                    float longSpeed = Vector3.Dot(w.wheelContactVelocity, w.wheelGroundTangent);
-                    float lateralSpeed = Vector3.Dot(w.wheelContactVelocity, w.wheelGroundBinormal);
-
-                    float longComponent = w.wheelMoment * (w.wheelRadps - longSpeed / w.wheelRadius) / w.wheelRadius;
-                    if (Mathf.Abs(longSpeed) < 1.0f || Mathf.Abs(w.wheelRadps) < 0.1f) // exaggerated torque at low speeds for better stop and start
-                    {
-                        longComponent = normalContribution * m_vehicleRigidBody.mass * (w.wheelRadps * w.wheelRadius - longSpeed);
-                    }
-
-                    float lateralComponent = -normalContribution * m_vehicleRigidBody.mass * lateralSpeed;
-
                     if (w.wheelOptimSlip > 0.0f)
                     {
                         DebugHelper.DrawDebugMarker(2.0f, w.wheelContactPoint, Quaternion.LookRotation(w.wheelGroundTangent, w.wheelGroundNormal), Color.yellow);
@@ -1247,10 +1210,41 @@ namespace DriveIt.Vehicles
                         DebugHelper.DrawDebugMarker(2.0f, w.wheelContactPoint, Quaternion.LookRotation(w.wheelGroundTangent, w.wheelGroundNormal), Color.green);
                     }
 
-                    float frictionScaleLong = Mathf.Min(w.wheelNormalImpulse * w.wheelFrictionCoeffZ, Mathf.Abs(longComponent)) / Mathf.Max(Mathf.Abs(longComponent), DriveCommon.FLOAT_ERROR);
-                    float frictionScaleLat = Mathf.Min(w.wheelNormalImpulse * w.wheelFrictionCoeffX, Mathf.Abs(lateralComponent)) / Mathf.Max(Mathf.Abs(lateralComponent), DriveCommon.FLOAT_ERROR);
+                    float peakLongImpulse = w.wheelNormalImpulse * w.wheelFrictionCoeffZ;
+                    float peakLatImpulse = w.wheelNormalImpulse * w.wheelFrictionCoeffX;
+                    float slideRatio = Mathf.Clamp01(ModSettings.GripCoeffK / Mathf.Max(ModSettings.GripCoeffS, DriveCommon.FLOAT_ERROR));
+                    float slideLongImpulse = peakLongImpulse * slideRatio;
+                    float slideLatImpulse = peakLatImpulse * slideRatio;
 
-                    w.AddImpulses(impulseX: lateralComponent * frictionScaleLat, impulseZ: longComponent * frictionScaleLong);
+                    float longImpulse = TireImpulseFromSlip(w.wheelLongitudinalSlip, 0.12f, 0.35f, peakLongImpulse, slideLongImpulse);
+                    float longSpeed = Vector3.Dot(w.wheelContactVelocity, w.wheelGroundTangent);
+                    if (Mathf.Abs(longSpeed) < 1.0f || Mathf.Abs(w.wheelRadps) < 0.1f)
+                    {
+                        // Slip ratio becomes poorly conditioned near standstill.
+                        // Match wheel surface speed to contact speed using the
+                        // effective mass of chassis translation, chassis rotation,
+                        // and wheel rotational inertia.
+                        float relativeSpeed = w.wheelRadps * w.wheelRadius - longSpeed;
+                        float contactMass = CalculateContactEffectiveMass(w.wheelContactPoint, w.wheelGroundTangent);
+                        float inverseRelativeMass = 1.0f / Mathf.Max(contactMass, DriveCommon.FLOAT_ERROR)
+                            + w.wheelRadius * w.wheelRadius / Mathf.Max(w.wheelMoment, DriveCommon.FLOAT_ERROR);
+                        longImpulse = relativeSpeed / Mathf.Max(inverseRelativeMass, DriveCommon.FLOAT_ERROR);
+                    }
+                    float lateralImpulse = -TireImpulseFromSlip(w.wheelLateralSlipAngle, 0.12f, 0.35f, peakLatImpulse, slideLatImpulse);
+
+                    // Combine longitudinal and lateral demand using a friction
+                    // ellipse. This prevents full braking/drive and full cornering
+                    // from being applied simultaneously.
+                    float ellipseDemand = Mathf.Sqrt(
+                        (longImpulse * longImpulse) / Mathf.Max(peakLongImpulse * peakLongImpulse, DriveCommon.FLOAT_ERROR)
+                        + (lateralImpulse * lateralImpulse) / Mathf.Max(peakLatImpulse * peakLatImpulse, DriveCommon.FLOAT_ERROR));
+                    if (ellipseDemand > 1.0f)
+                    {
+                        longImpulse /= ellipseDemand;
+                        lateralImpulse /= ellipseDemand;
+                    }
+
+                    w.AddImpulses(impulseX: lateralImpulse, impulseZ: longImpulse);
 
                     netImpulse += w.wheelNormalImpulse * w.wheelGroundNormal;
                     netImpulse += w.wheelBinormalImpulse * w.wheelGroundBinormal;
@@ -1261,6 +1255,44 @@ namespace DriveIt.Vehicles
             }
 
             PhysicsPostProcess(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
+        }
+
+        private float CalculateContactEffectiveMass(Vector3 contactPoint, Vector3 direction)
+        {
+            Vector3 leverArm = contactPoint - m_vehicleRigidBody.worldCenterOfMass;
+            Vector3 torqueAxis = Vector3.Cross(leverArm, direction);
+            Quaternion inertiaRotation = m_vehicleRigidBody.transform.rotation * m_vehicleRigidBody.inertiaTensorRotation;
+            Vector3 localTorque = Quaternion.Inverse(inertiaRotation) * torqueAxis;
+            Vector3 inertia = m_vehicleRigidBody.inertiaTensor;
+            Vector3 localAngularResponse = new Vector3(
+                localTorque.x / Mathf.Max(inertia.x, DriveCommon.FLOAT_ERROR),
+                localTorque.y / Mathf.Max(inertia.y, DriveCommon.FLOAT_ERROR),
+                localTorque.z / Mathf.Max(inertia.z, DriveCommon.FLOAT_ERROR));
+            Vector3 angularResponse = inertiaRotation * localAngularResponse;
+            Vector3 pointResponse = Vector3.Cross(angularResponse, leverArm);
+            float inverseMass = 1.0f / Mathf.Max(m_vehicleRigidBody.mass, DriveCommon.FLOAT_ERROR)
+                + Vector3.Dot(pointResponse, direction);
+            return 1.0f / Mathf.Max(inverseMass, DriveCommon.FLOAT_ERROR);
+        }
+
+        private static float TireImpulseFromSlip(float slip, float peakSlip, float slideFalloff, float peakImpulse, float slideImpulse)
+        {
+            float magnitude = Mathf.Abs(slip);
+            if (magnitude <= DriveCommon.FLOAT_ERROR || peakImpulse <= DriveCommon.FLOAT_ERROR)
+            {
+                return 0.0f;
+            }
+
+            float peakRatio = Mathf.Clamp01(magnitude / Mathf.Max(peakSlip, DriveCommon.FLOAT_ERROR));
+            float forceRatio = peakRatio * (2.0f - peakRatio);
+            if (magnitude > peakSlip)
+            {
+                float slideBlend = 1.0f - Mathf.Exp(-(magnitude - peakSlip) / Mathf.Max(slideFalloff, DriveCommon.FLOAT_ERROR));
+                float slideRatio = slideImpulse / peakImpulse;
+                forceRatio = Mathf.Lerp(1.0f, slideRatio, slideBlend);
+            }
+
+            return Mathf.Sign(slip) * peakImpulse * forceRatio;
         }
 
         private void LimitVelocity()
