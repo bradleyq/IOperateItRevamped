@@ -317,6 +317,7 @@ namespace DriveIt.Vehicles
             m_vehicleRigidBody.transform.position = position + Vector3.down * m_groundY;
             m_vehicleRigidBody.transform.rotation = rotation;
             m_vehicleRigidBody.centerOfMass = new Vector3(0.0f, adjustedY + adjustedBounds.y * massCenterHeightLocal, adjustedZ + massCenterBiasLocal * adjustedBounds.z);
+            ConfigureSuspension();
             m_vehicleRigidBody.velocity = Vector3.zero;
             m_vehicleRigidBody.maxDepenetrationVelocity = DEPEN_VELOCITY;
             m_vehicleRigidBody.constraints = constraints;
@@ -506,6 +507,67 @@ namespace DriveIt.Vehicles
         protected virtual void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
 
+        }
+
+        private void ConfigureSuspension()
+        {
+            if (wheelCount == 0)
+            {
+                return;
+            }
+
+            float minX = float.MaxValue;
+            float maxX = float.MinValue;
+            float minZ = float.MaxValue;
+            float maxZ = float.MinValue;
+            foreach (Wheel w in m_wheelObjects)
+            {
+                Vector3 p = w.wheelOrigin;
+                minX = Mathf.Min(minX, p.x);
+                maxX = Mathf.Max(maxX, p.x);
+                minZ = Mathf.Min(minZ, p.z);
+                maxZ = Mathf.Max(maxZ, p.z);
+            }
+
+            Vector3 com = m_vehicleRigidBody.centerOfMass;
+            float frontFraction = (maxZ - minZ > DriveCommon.FLOAT_ERROR)
+                ? Mathf.Clamp01((com.z - minZ) / (maxZ - minZ)) : 0.5f;
+            float rightFraction = (maxX - minX > DriveCommon.FLOAT_ERROR)
+                ? Mathf.Clamp01((com.x - minX) / (maxX - minX)) : 0.5f;
+
+            float[] loadFractions = new float[wheelCount];
+            float loadSum = 0.0f;
+            for (int i = 0; i < wheelCount; i++)
+            {
+                Vector3 p = m_wheelObjects[i].wheelOrigin;
+                float zFraction = (maxZ - minZ > DriveCommon.FLOAT_ERROR)
+                    ? Mathf.Clamp01((p.z - minZ) / (maxZ - minZ)) : 0.5f;
+                float xFraction = (maxX - minX > DriveCommon.FLOAT_ERROR)
+                    ? Mathf.Clamp01((p.x - minX) / (maxX - minX)) : 0.5f;
+
+                // Bilinear weighting approximates static load distribution for
+                // two-wheel, four-wheel, tandem, and multi-axle layouts.
+                float longitudinalWeight = Mathf.Lerp(1.0f - frontFraction, frontFraction, zFraction);
+                float lateralWeight = Mathf.Lerp(1.0f - rightFraction, rightFraction, xFraction);
+                loadFractions[i] = Mathf.Max(longitudinalWeight * lateralWeight, DriveCommon.FLOAT_ERROR);
+                loadSum += loadFractions[i];
+            }
+
+            // springOffset defines the configured zero-compression ride height.
+            // Use it as the characteristic suspension travel so the existing
+            // normalized stiffness setting remains the single tuning parameter.
+            float referenceTravel = Mathf.Max(Mathf.Abs(springOffset), 0.05f);
+            float totalStiffness = m_vehicleRigidBody.mass * ModSettings.Gravity / referenceTravel;
+            float stiffnessScale = Mathf.Max(springDamp, DriveCommon.FLOAT_ERROR);
+
+            for (int i = 0; i < wheelCount; i++)
+            {
+                float loadFraction = loadFractions[i] / loadSum;
+                float wheelMass = m_vehicleRigidBody.mass * loadFraction;
+                float wheelStiffness = totalStiffness * loadFraction * stiffnessScale;
+                float wheelDamping = 2.0f * Mathf.Sqrt(wheelStiffness * wheelMass);
+                m_wheelObjects[i].ConfigureSuspension(wheelMass, wheelStiffness, wheelDamping);
+            }
         }
 
         // Function that runs immediately after gravity is applied and TBN calculations are complete.
@@ -1158,6 +1220,10 @@ namespace DriveIt.Vehicles
                     foreach (Wheel wAlt in m_wheelObjects)
                     {
                         normalContribution += Vector3.Dot(w.wheelGroundNormal, wAlt.wheelGroundNormal) * wAlt.wheelNormalImpulse;
+                    }
+                    if (normalContribution <= DriveCommon.FLOAT_ERROR)
+                    {
+                        continue;
                     }
                     normalContribution = w.wheelNormalImpulse / normalContribution;
 

@@ -33,6 +33,7 @@ namespace DriveIt.Vehicles
         public float wheelFrictionCoeffX { get => frictionCoeffX; }
         public float wheelFrictionCoeffZ { get => frictionCoeffZ; }
         public float wheelCompression { get => compression; }
+        public float wheelMaxExtension { get => maxExtension; }
         public Vector3 wheelOrigin { get => origin; }
         public float wheelRadius { get => radius; }
         public float wheelMoment { get => moment; }
@@ -60,6 +61,11 @@ namespace DriveIt.Vehicles
         private float brakeForce;
         private float handbrakeForce;
         private float compression;
+        private float travel;
+        private float springMass;
+        private float springStiffness;
+        private float springDamping;
+        private float maxExtension;
         private float frictionCoeffX;
         private float frictionCoeffZ;
         private float slip;
@@ -93,6 +99,11 @@ namespace DriveIt.Vehicles
             w.brakeForce = 0.0f;
             w.handbrakeForce = 0.0f;
             w.compression = 0.0f;
+            w.travel = 0.0f;
+            w.springMass = parent.GetRigidbody().mass / Mathf.Max(parent.wheelCount, 1);
+            w.springStiffness = 0.0f;
+            w.springDamping = 0.0f;
+            w.maxExtension = 0.0f;
             w.frictionCoeffX = ModSettings.GripCoeffK;
             w.frictionCoeffZ = ModSettings.GripCoeffK;
             w.slip = 0.0f;
@@ -173,18 +184,33 @@ namespace DriveIt.Vehicles
             if (normDotUp > VALID_INCLINE)
             {
                 Vector3 originWheelBottom = vehicle.GetRigidbody().transform.TransformPoint(this.origin + Vector3.down * this.radius);
-                float compression = Mathf.Max(Vector3.Dot(this.heightSample - originWheelBottom, this.normal) / normDotUp, 0.0f);
-                float springVel = (compression - this.compression) / Time.fixedDeltaTime;
-                float deltaVel = -vehicle.springDamp * Mathf.Exp(-vehicle.springDamp * Time.fixedDeltaTime) * (compression + springVel * Time.fixedDeltaTime) 
-                    + springVel * Mathf.Exp(-vehicle.springDamp * Time.fixedDeltaTime) - springVel;
+                // Positive travel is compression above the configured rest origin;
+                // negative travel is extension below it.
+                float rawTravel = Vector3.Dot(this.heightSample - originWheelBottom, this.normal) / normDotUp;
+                float travel = Mathf.Max(rawTravel, -this.maxExtension);
+                float springVel = (travel - this.travel) / Time.fixedDeltaTime;
+                // Exact fixed-step response for a critically damped spring returning
+                // to zero compression. Parameters are calculated per wheel at init.
+                float omega = this.springDamping / (2.0f * Mathf.Max(this.springMass, DriveCommon.FLOAT_ERROR));
+                float decay = Mathf.Exp(-omega * Time.fixedDeltaTime);
+                float targetVel = decay * ((1.0f - omega * Time.fixedDeltaTime) * springVel
+                    - omega * omega * Time.fixedDeltaTime * travel);
+                float deltaVel = targetVel - springVel;
 
-                this.gameObject.transform.localPosition = new Vector3(this.origin.x, this.origin.y + compression, this.origin.z);
-                this.compression = compression;
+                this.gameObject.transform.localPosition = new Vector3(this.origin.x, this.origin.y + travel, this.origin.z);
+                this.travel = travel;
+                this.compression = Mathf.Max(travel, 0.0f);
 
-                if (deltaVel < 0.0f)
+                // The static preload supports this wheel's share of vehicle weight,
+                // keeping the configured zero-compression ride height as the rest
+                // position. Only apply it while the wheel is actually contacting
+                // the sampled surface.
+                float normalImpulse = Mathf.Max((-deltaVel) * this.springMass
+                    + this.springMass * ModSettings.Gravity * Time.fixedDeltaTime, 0.0f);
+                if (rawTravel >= -this.maxExtension - 0.01f && normalImpulse > DriveCommon.FLOAT_ERROR)
                 {
                     this.onGround = true;
-                    this.impulse.y = (-deltaVel) * vehicle.GetRigidbody().mass / vehicle.wheelCount;
+                    this.impulse.y = normalImpulse;
                     this.contactPoint = this.gameObject.transform.TransformPoint(new Vector3(0.0f, -this.radius, 0.0f));
                     this.contactVelocity = vehicle.GetRigidbody().GetPointVelocity(this.contactPoint);
                     Vector3 flatVel = this.contactVelocity - Vector3.Dot(this.contactVelocity, this.normal) * this.normal;
@@ -194,6 +220,7 @@ namespace DriveIt.Vehicles
             else
             {
                 this.compression = 0.0f;
+                this.travel = 0.0f;
                 this.gameObject.transform.localPosition = this.origin;
             }
         }
@@ -202,6 +229,15 @@ namespace DriveIt.Vehicles
         {
             this.frictionCoeffX = coeffX;
             this.frictionCoeffZ = coeffZ;
+        }
+
+        public void ConfigureSuspension(float mass, float stiffness, float damping)
+        {
+            this.springMass = Mathf.Max(mass, DriveCommon.FLOAT_ERROR);
+            this.springStiffness = Mathf.Max(stiffness, 0.0f);
+            this.springDamping = Mathf.Max(damping, 0.0f);
+            this.maxExtension = this.springStiffness > DriveCommon.FLOAT_ERROR
+                ? this.springMass * ModSettings.Gravity / this.springStiffness : 0.0f;
         }
 
         public void AddImpulses(float impulseX = 0.0f, float impulseY = 0.0f, float impulseZ = 0.0f)

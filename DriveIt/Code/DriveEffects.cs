@@ -69,6 +69,7 @@ namespace DriveIt
         private bool m_isVelocityAsAccelSound = false;
         private bool m_isIdleSilent = false;
         private float m_spCompression;
+        private float m_spMaxExtension;
         private Vector3 m_spTangent;
         private Vector3 m_spBinormal;
         private Vector3 m_spNormal;
@@ -131,6 +132,7 @@ namespace DriveIt
             m_isVelocityAsAccelSound = m_vehicleInstance is VehicleHeli;
             m_isIdleSilent = m_vehicleInstance is VehicleTrain || m_vehicleInstance is VehicleHeli || m_vehicleInstance is VehiclePlane;
             m_spCompression = 0.0f;
+            m_spMaxExtension = 0.0f;
             m_spTangent = Vector3.forward;
             m_spBinormal = Vector3.right;
             m_spNormal = Vector3.up;
@@ -251,6 +253,7 @@ namespace DriveIt
             m_isLightEnabled = false;
             m_isDusty = false;
             m_spCompression = 0.0f;
+            m_spMaxExtension = 0.0f;
             m_spTangent = Vector3.forward;
             m_spBinormal = Vector3.right;
             m_spNormal = Vector3.up;
@@ -396,7 +399,7 @@ namespace DriveIt
             }
 
             materialBlock.SetMatrix(Singleton<VehicleManager>.instance.ID_TyreMatrix, 
-                Matrix4x4.TRS(Mathf.Clamp(m_spCompression + m_vehicleInstance.springOffset, Mathf.Min(m_vehicleInstance.springOffset, MAX_VISUAL_COMPRESSION), MAX_VISUAL_COMPRESSION) * Vector3.up, 
+                Matrix4x4.TRS(Mathf.Clamp(m_spCompression + m_vehicleInstance.springOffset, m_vehicleInstance.springOffset - m_spMaxExtension, MAX_VISUAL_COMPRESSION) * Vector3.up,
                               Quaternion.LookRotation(m_spTangent, m_spNormal), 
                               Vector3.one));
 
@@ -467,6 +470,7 @@ namespace DriveIt
         private void UpdateWheelEffects()
         {
             int dustyCount = 0;
+            float maxExtensionSum = 0.0f;
             Vector3 frontSum = Vector3.zero;
             Vector3 rearSum = Vector3.zero;
             Vector3 rightSum = Vector3.zero;
@@ -476,6 +480,7 @@ namespace DriveIt
             {
                 Wheel w = m_vehicleInstance.wheels[i];
                 WheelExtraValues we = m_extraValues[i];
+                maxExtensionSum += w.wheelMaxExtension;
 
                 if (m_isTireVehicle)
                 {
@@ -542,6 +547,7 @@ namespace DriveIt
             m_spBinormal = Vector3.right;
             m_spTangent = Vector3.forward;
             m_spCompression = ((frontSum + rearSum) / m_vehicleInstance.wheelCount).y;
+            m_spMaxExtension = maxExtensionSum / m_vehicleInstance.wheelCount;
 
             if (!m_vehicleInstance.inlineWheels)
             {
