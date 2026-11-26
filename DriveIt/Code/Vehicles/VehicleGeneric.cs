@@ -776,40 +776,13 @@ namespace DriveIt.Vehicles
                 float LSDFactor = (ModSettings.TCSLevel >= (int)DriveCommon.TRACTIONCTL_LEVEL.SPORT) ? DIFF_LSD_FACTOR_HIGH : DIFF_LSD_FACTOR_LOW;
                 wheelTorque += (avgRps - w.wheelRadps) * w.wheelMoment / Time.fixedDeltaTime * LSDFactor * w.wheelTorqueFract * powered;
 
-                // TCS cut power when on ground, accelerating, and slipping
-                switch (ModSettings.TCSLevel)
-                {
-                    case (int)DriveCommon.TRACTIONCTL_LEVEL.FULL:
-                        {
-                            if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
-                            {
-                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip) / Wheel.GRIP_OPTIM_SLIP, 1.0f);
-                            }
-                        }
-                        break;
-                    case (int)DriveCommon.TRACTIONCTL_LEVEL.SPORT:
-                        {
-                            if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
-                            {
-                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip), 1.0f);
-                            }
-                        }
-                        break;
-                    case (int)DriveCommon.TRACTIONCTL_LEVEL.TRACK:
-                        {
-                            if (w.isOnGround && w.wheelRadps * wheelTorque > 0.0f)
-                            {
-                                wheelTorque *= 1.0f - Mathf.Min(Mathf.Abs(w.wheelLongitudinalSlip) * 0.5f, 1.0f);
-                            }
-                        }
-                        break;
-                    case (int)DriveCommon.TRACTIONCTL_LEVEL.OFF:
-                    default:
-                        break;
-                }
+                // TCS uses driven slip rather than wheel speed alone, so it can
+                // intervene during a RWD launch before the wheel has accelerated.
+                float tcsFactor = CalculateTcsFactor(w, wheelTorque);
+                wheelTorque *= tcsFactor;
 
                 // braking ABS
-                float totalBrake = (Mathf.Abs(w.wheelLongitudinalSlip) < Wheel.GRIP_OPTIM_SLIP * 0.75f || !ModSettings.BrakingABS || !w.isOnGround) ? m_brake : 0.0f;
+                float totalBrake = m_brake * CalculateAbsFactor(w);
 
                 wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(totalBrake * w.wheelBrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
 
@@ -820,6 +793,48 @@ namespace DriveIt.Vehicles
 
                 w.AddVelocity(wheelTorque * Time.fixedDeltaTime / w.wheelMoment);
             }
+        }
+
+        private static float CalculateTcsFactor(Wheel wheel, float wheelTorque)
+        {
+            if (!wheel.isOnGround || Mathf.Abs(wheelTorque) <= DriveCommon.FLOAT_ERROR
+                || ModSettings.TCSLevel == (int)DriveCommon.TRACTIONCTL_LEVEL.OFF)
+            {
+                return 1.0f;
+            }
+
+            // Positive means the tire is trying to drive faster than the ground,
+            // independent of forward or reverse direction.
+            float drivenSlip = wheel.wheelLongitudinalSlip * Mathf.Sign(wheelTorque);
+            if (drivenSlip <= Wheel.GRIP_OPTIM_SLIP)
+            {
+                return 1.0f;
+            }
+
+            float slipRange = Mathf.Max(Wheel.GRIP_HIGH_SLIP - Wheel.GRIP_OPTIM_SLIP, DriveCommon.FLOAT_ERROR);
+            float excess = Mathf.Clamp01((drivenSlip - Wheel.GRIP_OPTIM_SLIP) / slipRange);
+            float intervention = ModSettings.TCSLevel == (int)DriveCommon.TRACTIONCTL_LEVEL.FULL
+                ? 1.0f
+                : (ModSettings.TCSLevel == (int)DriveCommon.TRACTIONCTL_LEVEL.SPORT ? 0.65f : 0.35f);
+            return 1.0f - intervention * excess;
+        }
+
+        private static float CalculateAbsFactor(Wheel wheel)
+        {
+            if (!ModSettings.BrakingABS || !wheel.isOnGround)
+            {
+                return 1.0f;
+            }
+
+            float slip = Mathf.Abs(wheel.wheelLongitudinalSlip);
+            float absTarget = Wheel.GRIP_OPTIM_SLIP * 0.75f;
+            if (slip <= absTarget)
+            {
+                return 1.0f;
+            }
+
+            float slipRange = Mathf.Max(Wheel.GRIP_HIGH_SLIP - absTarget, DriveCommon.FLOAT_ERROR);
+            return 1.0f - Mathf.Clamp01((slip - absTarget) / slipRange);
         }
 
         // PostProcess function that runs after all physics calculations.
