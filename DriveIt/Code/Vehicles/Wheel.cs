@@ -8,6 +8,7 @@ namespace DriveIt.Vehicles
     {
         private const float GRIP_SLIP_SPEED_LOW = 8.0f;
         private const float GRIP_SLIP_SPEED_HIGH = 40.0f;
+        private const float SLIP_SPEED_REFERENCE_MIN = 1.0f;
 
         public const float GRIP_HIGH_SLIP = 0.5f;
         public const float GRIP_OPTIM_SLIP = 0.2f;
@@ -21,6 +22,7 @@ namespace DriveIt.Vehicles
         public Vector3 wheelContactPoint { get => contactPoint; }
         public Vector3 wheelContactVelocity { get => contactVelocity; }
         public float wheelNormalImpulse { get => impulse.y; }
+        public float wheelStaticLoad { get => springMass * ModSettings.Gravity; }
         public float wheelTangentImpulse { get => impulse.z; }
         public float wheelBinormalImpulse { get => impulse.x; }
         public float wheelTorqueFract { get => torqueFract; }
@@ -30,6 +32,9 @@ namespace DriveIt.Vehicles
         public float wheelSlip { get => slip; }
         public float wheelLongitudinalSlip { get => longitudinalSlip; }
         public float wheelLateralSlipAngle { get => lateralSlipAngle; }
+        public float wheelRelativeSlipVelocity { get => relativeSlipVelocity; }
+        public float wheelOptimalLongitudinalSlip { get => GRIP_OPTIM_SLIP; }
+        public float wheelHighLongitudinalSlip { get => GRIP_HIGH_SLIP; }
         public float wheelOptimSlip { get => slip - GRIP_OPTIM_SLIP; }
         public float wheelHighSlip { get => slip - GRIP_HIGH_SLIP; }
         public float wheelFrictionCoeffX { get => frictionCoeffX; }
@@ -55,6 +60,7 @@ namespace DriveIt.Vehicles
         private Vector3 contactPoint;
         private Vector3 contactVelocity;
         private Vector3 impulse;
+        private float reactionImpulseZ;
         private float radius;
         private float moment;
         private float radps;
@@ -73,6 +79,7 @@ namespace DriveIt.Vehicles
         private float slip;
         private float longitudinalSlip;
         private float lateralSlipAngle;
+        private float relativeSlipVelocity;
         private bool onGround;
         private bool powered;
         private bool steerable;
@@ -94,6 +101,7 @@ namespace DriveIt.Vehicles
             w.contactPoint = Vector3.zero;
             w.contactVelocity = Vector3.zero;
             w.impulse = Vector3.zero;
+            w.reactionImpulseZ = 0.0f;
             w.origin = localpos;
             w.moment = moment;
             w.radius = radius;
@@ -113,6 +121,7 @@ namespace DriveIt.Vehicles
             w.slip = 0.0f;
             w.longitudinalSlip = 0.0f;
             w.lateralSlipAngle = 0.0f;
+            w.relativeSlipVelocity = 0.0f;
             w.onGround = false;
             w.powered = isPowered;
             w.steerable = isSteerable;
@@ -177,11 +186,12 @@ namespace DriveIt.Vehicles
         {
             if (this.onGround)
             {
-                // Relax wheel speed toward the contact speed using the bounded
-                // normal-load correction from the original drivetrain model.
-                Vector3 prelimContactVel = vehicle.GetRigidbody().GetPointVelocity(this.contactPoint);
-                float radDelta = Vector3.Dot(prelimContactVel, this.tangent) / this.radius - this.radps;
-                this.radps += Mathf.Sign(radDelta) * Mathf.Min(Mathf.Abs(radDelta), this.impulse.y * this.radius * this.frictionCoeffZ / this.moment);
+                // Apply the equal-and-opposite angular reaction from the tire
+                // impulse applied to the vehicle during the previous step.
+                // This keeps wheel rotation and chassis motion coupled instead
+                // of using a generic speed-relaxation correction.
+                this.radps -= this.reactionImpulseZ * this.radius / Mathf.Max(this.moment, DriveCommon.FLOAT_ERROR);
+                this.reactionImpulseZ = 0.0f;
             }
 
             // calculate fist pass normal impulses. Update wheel suspension position.
@@ -190,6 +200,7 @@ namespace DriveIt.Vehicles
             this.slip = 1.0f;
             this.longitudinalSlip = 0.0f;
             this.lateralSlipAngle = 0.0f;
+            this.relativeSlipVelocity = 0.0f;
             float normDotUp = Vector3.Dot(this.normal, upVec);
             if (normDotUp > VALID_INCLINE)
             {
@@ -225,9 +236,13 @@ namespace DriveIt.Vehicles
                     this.contactVelocity = vehicle.GetRigidbody().GetPointVelocity(this.contactPoint);
                     float longSpeed = Vector3.Dot(this.contactVelocity, this.tangent);
                     float lateralSpeed = Vector3.Dot(this.contactVelocity, this.binormal);
-                    float speedReference = Mathf.Max(Mathf.Abs(longSpeed), 1.0f);
+                    float slipVelocityLongitudinal = this.radps * this.radius - longSpeed;
+                    this.relativeSlipVelocity = Mathf.Sqrt(
+                        slipVelocityLongitudinal * slipVelocityLongitudinal
+                        + lateralSpeed * lateralSpeed);
+                    float speedReference = Mathf.Max(Mathf.Abs(longSpeed), SLIP_SPEED_REFERENCE_MIN);
 
-                    this.longitudinalSlip = (this.radps * this.radius - longSpeed) / speedReference;
+                    this.longitudinalSlip = slipVelocityLongitudinal / speedReference;
                     this.lateralSlipAngle = Mathf.Atan2(lateralSpeed, speedReference);
 
                     // Combined slip is retained for effects/debugging, while TCS
@@ -260,11 +275,15 @@ namespace DriveIt.Vehicles
                 ? this.springMass * ModSettings.Gravity / this.springStiffness : 0.0f;
         }
 
-        public void AddImpulses(float impulseX = 0.0f, float impulseY = 0.0f, float impulseZ = 0.0f)
+        public void AddImpulses(float impulseX = 0.0f, float impulseY = 0.0f, float impulseZ = 0.0f, bool applyWheelReaction = true)
         {
             this.impulse.x += impulseX;
             this.impulse.y = Mathf.Max(this.impulse.y + impulseY, 0.0f);
             this.impulse.z += impulseZ;
+            if (applyWheelReaction)
+            {
+                this.reactionImpulseZ += impulseZ;
+            }
         }
     }
 }

@@ -28,6 +28,10 @@ namespace DriveIt
         private const float UI_FILL = 1.0f;
         private const int TIRE_TRAIL_POOL = 64;
         private const float TIRE_TRAIL_END_DELAY = 0.1f;
+        // Contact-patch relative speed thresholds, in m/s.
+        private const float TIRE_SQUEAL_SLIP_SPEED = 0.5f;
+        private const float TIRE_SQUEAL_FULL_SPEED = 2.0f;
+        private const float TIRE_MARK_SLIP_SPEED = 1.0f;
         private static readonly Color UI_BG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
         private static readonly Color UI_FG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
 
@@ -487,7 +491,9 @@ namespace DriveIt
                     TrailRenderer trail = m_usedTireTrails[i];
                     bool trailFound = trail;
 
-                    if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && w.wheelHighSlip > 0.0f)
+                    if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD
+                        && w.wheelHighSlip > 0.0f
+                        && w.wheelRelativeSlipVelocity >= TIRE_MARK_SLIP_SPEED)
                     {
                         we.trailStopTime = Time.time + TIRE_TRAIL_END_DELAY;
                     }
@@ -980,7 +986,10 @@ namespace DriveIt
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && m_isTireVehicle)
                 {
                     EffectInfo.SpawnArea tireArea = new EffectInfo.SpawnArea(w.transform.localToWorldMatrix, effectMeshData);
-                    DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip), 0.8f + 0.4f * we.smoothSlip);
+                    float slipSpeedFactor = Mathf.Clamp01(
+                        (w.wheelRelativeSlipVelocity - TIRE_SQUEAL_SLIP_SPEED)
+                        / (TIRE_SQUEAL_FULL_SPEED - TIRE_SQUEAL_SLIP_SPEED));
+                    DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip) * slipSpeedFactor, 0.8f + 0.4f * we.smoothSlip);
                 }
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && Mathf.Abs(w.wheelRadps) > 10.0f)
                 {
