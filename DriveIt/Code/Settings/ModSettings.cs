@@ -62,6 +62,7 @@ namespace DriveIt.Settings
         public const float             CARSPRINGSWAYBAR = 97.0f;
         public const float             CARMASSCENTERHEIGHT = 0.05f;
         public const float             CARMASSCENTERBIAS = 0.55f;
+        public const float             MIN_SPRING_DAMP = 0.1f;
 
         public const float             HELIENGINEPOWER = 800f;
         public const float             HELISPRINGDAMP = 4.7f;
@@ -281,7 +282,7 @@ namespace DriveIt.Settings
         internal static float BrakeBias = BRAKEBIAS;
 
         [XmlElement("SpringDamp")]
-        public float XMLSpringDamp { get => SpringDamp; set => SpringDamp = value; }
+        public float XMLSpringDamp { get => SpringDamp; set => SpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float SpringDamp = SPRINGDAMP;
 
@@ -333,7 +334,7 @@ namespace DriveIt.Settings
         internal static float BikeBrakeBias = BIKEBRAKEBIAS;
 
         [XmlElement("BikeSpringDamp")]
-        public float XMLBikeSpringDamp { get => BikeSpringDamp; set => BikeSpringDamp = value; }
+        public float XMLBikeSpringDamp { get => BikeSpringDamp; set => BikeSpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float BikeSpringDamp = BIKESPRINGDAMP;
 
@@ -422,7 +423,7 @@ namespace DriveIt.Settings
         internal static float CarBrakeBias = CARBRAKEBIAS;
 
         [XmlElement("CarSpringDamp")]
-        public float XMLCarSpringDamp { get => CarSpringDamp; set => CarSpringDamp = value; }
+        public float XMLCarSpringDamp { get => CarSpringDamp; set => CarSpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float CarSpringDamp = CARSPRINGDAMP;
 
@@ -454,7 +455,7 @@ namespace DriveIt.Settings
         internal static float HeliEnginePower = HELIENGINEPOWER;
 
         [XmlElement("HeliSpringDamp")]
-        public float XMLHeliSpringDamp { get => HeliSpringDamp; set => HeliSpringDamp = value; }
+        public float XMLHeliSpringDamp { get => HeliSpringDamp; set => HeliSpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float HeliSpringDamp = HELISPRINGDAMP;
 
@@ -496,7 +497,7 @@ namespace DriveIt.Settings
         internal static float PlaneBrakeBias = PLANEBRAKEBIAS;
 
         [XmlElement("PlaneSpringDamp")]
-        public float XMLPlaneSpringDamp { get => PlaneSpringDamp; set => PlaneSpringDamp = value; }
+        public float XMLPlaneSpringDamp { get => PlaneSpringDamp; set => PlaneSpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float PlaneSpringDamp = PLANESPRINGDAMP;
 
@@ -555,7 +556,7 @@ namespace DriveIt.Settings
         internal static float TrainBrakeBias = TRAINBRAKEBIAS;
 
         [XmlElement("TrainSpringDamp")]
-        public float XMLTrainSpringDamp { get => TrainSpringDamp; set => TrainSpringDamp = value; }
+        public float XMLTrainSpringDamp { get => TrainSpringDamp; set => TrainSpringDamp = Mathf.Max(value, MIN_SPRING_DAMP); }
         [XmlIgnore]
         internal static float TrainSpringDamp = TRAINSPRINGDAMP;
 

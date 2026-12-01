@@ -46,12 +46,12 @@ namespace DriveIt.Settings.Tabs
             springOffset_Slider.parent.eventVisibilityChanged += (_, isVisible) => springOffset_Slider.value = ModSettings.BoatSpringOffset;
             currentY += springOffset_Slider.parent.height + SettingsPanel.Margin;
 
-            var massCenterHeight_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_MASSCENTERHEIGHT), -1.0f, 1.0f, 0.05f, 100.0f, "N0", "%");
+            var massCenterHeight_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_MASSCENTERHEIGHT), -1.0f, 1.0f, 0.01f, 100.0f, "N0", "%");
             massCenterHeight_Slider.eventValueChanged += (_, value) => ModSettings.BoatMassCenterHeight = value;
             massCenterHeight_Slider.parent.eventVisibilityChanged += (_, isVisible) => massCenterHeight_Slider.value = ModSettings.BoatMassCenterHeight;
             currentY += massCenterHeight_Slider.parent.height + SettingsPanel.Margin;
 
-            var massCenterBias_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_MASSCENTERBIAS), 0.0f, 1.0f, 0.05f, 100.0f, "N0", "%");
+            var massCenterBias_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_MASSCENTERBIAS), 0.0f, 1.0f, 0.01f, 100.0f, "N0", "%");
             massCenterBias_Slider.eventValueChanged += (_, value) => ModSettings.BoatMassCenterBias = value;
             massCenterBias_Slider.parent.eventVisibilityChanged += (_, isVisible) => massCenterBias_Slider.value = ModSettings.BoatMassCenterBias;
             currentY += massCenterBias_Slider.parent.height + SettingsPanel.Margin;

@@ -60,7 +60,6 @@ namespace DriveIt.Vehicles
         private Vector3 contactPoint;
         private Vector3 contactVelocity;
         private Vector3 impulse;
-        private float reactionImpulseZ;
         private float radius;
         private float moment;
         private float radps;
@@ -101,7 +100,6 @@ namespace DriveIt.Vehicles
             w.contactPoint = Vector3.zero;
             w.contactVelocity = Vector3.zero;
             w.impulse = Vector3.zero;
-            w.reactionImpulseZ = 0.0f;
             w.origin = localpos;
             w.moment = moment;
             w.radius = radius;
@@ -184,16 +182,6 @@ namespace DriveIt.Vehicles
         // Adjust current wheel speed with previous tick sim and calculate new suspension position and state.
         public void CalcWheelState(Vector3 upVec)
         {
-            if (this.onGround)
-            {
-                // Apply the equal-and-opposite angular reaction from the tire
-                // impulse applied to the vehicle during the previous step.
-                // This keeps wheel rotation and chassis motion coupled instead
-                // of using a generic speed-relaxation correction.
-                this.radps -= this.reactionImpulseZ * this.radius / Mathf.Max(this.moment, DriveCommon.FLOAT_ERROR);
-                this.reactionImpulseZ = 0.0f;
-            }
-
             // calculate fist pass normal impulses. Update wheel suspension position.
             this.onGround = false;
             this.impulse = Vector3.zero;
@@ -282,7 +270,9 @@ namespace DriveIt.Vehicles
             this.impulse.z += impulseZ;
             if (applyWheelReaction)
             {
-                this.reactionImpulseZ += impulseZ;
+                // Apply the equal-and-opposite angular reaction immediately so
+                // the wheel and chassis use the same contact solve step.
+                this.radps -= impulseZ * this.radius / Mathf.Max(this.moment, DriveCommon.FLOAT_ERROR);
             }
         }
     }
