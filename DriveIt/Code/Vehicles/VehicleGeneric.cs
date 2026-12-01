@@ -32,7 +32,8 @@ namespace DriveIt.Vehicles
         private const float STEER_DECAY = 0.0075f;
         private const float DEPEN_VELOCITY = 2.0f;
         private const float GEAR_RESP = 0.2f;
-        private const float GEAR_RESP_AUTO = 0.4f;
+        private const float GEAR_RESP_AUTO = 0.35f;
+        private const float GEAR_CONFIRM = 0.3f;
         private const float PARK_SPEED = 0.25f;
         private const float DRAG_FACTOR = 0.25f;
         private const float DRAG_DRIVETRAIN = 0.15f;
@@ -62,7 +63,7 @@ namespace DriveIt.Vehicles
         private const float TIRE_FORCE_ELLIPSE_LIMIT = 1.0f;
         private const float TIRE_LOW_SPEED_THRESHOLD = 1.0f;
         private const float BRAKE_WHEEL_SPEED_MIN = 0.1f;
-        private const float BRAKE_CONTACT_SPEED_MIN = 0.02f;
+        private const float BRAKE_STATIC_SPEED_DEADBAND = 0.02f;
         private const float TCS_SPORT_INTERVENTION = 0.65f;
         private const float TCS_TRACK_INTERVENTION = 0.35f;
         private const float ABS_TARGET_SLIP_FACTOR = 0.75f;
@@ -105,6 +106,7 @@ namespace DriveIt.Vehicles
         protected float m_handbrake = 0.0f;
         protected float m_throttle = 0.0f;
         protected float m_nextGearChange = 0.0f;
+        protected float m_lastThisGear = 0.0f;
         protected float m_radps = 0.0f;
         protected float m_prevRadps = 0.0f;
         protected float m_radpsTrans = 0.0f;
@@ -236,6 +238,7 @@ namespace DriveIt.Vehicles
             m_handbrake = 0.0f;
             m_throttle = 0.0f;
             m_nextGearChange = 0.0f;
+            m_lastThisGear = 0.0f;
 
             Mesh vehicleMesh = m_vehicleInfo.m_mesh;
             RigidbodyConstraints constraints = RigidbodyConstraints.None;
@@ -383,6 +386,7 @@ namespace DriveIt.Vehicles
             m_handbrake = 0.0f;
             m_throttle = 0.0f;
             m_nextGearChange = 0.0f;
+            m_lastThisGear = 0.0f;
             m_radps = 0.0f;
             m_prevRadps = 0.0f;
             m_radpsTrans = 0.0f;
@@ -733,7 +737,12 @@ namespace DriveIt.Vehicles
                     }
                 }
 
-                if (m_gear != chosenGear && Time.time > m_nextGearChange)
+                if (m_gear == chosenGear)
+                {
+                    m_lastThisGear = Time.time;
+                }
+
+                if (m_gear != chosenGear && Time.time > m_nextGearChange && ( m_gear == m_gearNeutral || Time.time > m_lastThisGear + GEAR_CONFIRM))
                 {
                     m_gear = chosenGear;
                     m_nextGearChange = Time.time + GEAR_RESP_AUTO;
@@ -755,7 +764,12 @@ namespace DriveIt.Vehicles
                     }
                 }
 
-                if (m_gear != chosenGear && Time.time > m_nextGearChange)
+                if (m_gear == chosenGear)
+                {
+                    m_lastThisGear = Time.time;
+                }
+
+                if (m_gear != chosenGear && Time.time > m_nextGearChange && (m_gear == m_gearNeutral || Time.time > m_lastThisGear + GEAR_CONFIRM))
                 {
                     m_gear = chosenGear;
                     m_nextGearChange = Time.time + GEAR_RESP_AUTO;
@@ -809,10 +823,10 @@ namespace DriveIt.Vehicles
                 // brake hold below takes over. Do not keep applying wheel
                 // torque there, since it can reverse a nearly stationary
                 // wheel and restart the RPS oscillation.
-                bool useBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
+                bool useServiceBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
                     && m_throttle <= DriveCommon.FLOAT_ERROR
                     && vehicleVel.magnitude <= parkSpeed;
-                if (!useBrakeHold)
+                if (!useServiceBrakeHold)
                 {
                     wheelTorque -= brakeDirection * serviceBrakeTorque;
                 }
@@ -821,11 +835,28 @@ namespace DriveIt.Vehicles
                 float handBrake = m_handbrake;
 
                 float handBrakeTorque = handBrake * w.wheelHandbrakeForce * w.wheelRadius;
-                if (!useBrakeHold)
+                bool useHandBrakeHold = handBrake > DriveCommon.FLOAT_ERROR
+                    && !w.isFront
+                    && m_throttle <= DriveCommon.FLOAT_ERROR
+                    && vehicleVel.magnitude <= parkSpeed;
+                bool brakeTorqueApplied = false;
+                if (!useHandBrakeHold)
                 {
                     wheelTorque -= brakeDirection * handBrakeTorque;
+                    brakeTorqueApplied = handBrakeTorque > DriveCommon.FLOAT_ERROR;
                 }
 
+                if (!useServiceBrakeHold)
+                {
+                    brakeTorqueApplied |= serviceBrakeTorque > DriveCommon.FLOAT_ERROR;
+                }
+
+                float predictedWheelRadps = w.wheelRadps
+                    + wheelTorque * Time.fixedDeltaTime / Mathf.Max(w.wheelMoment, DriveCommon.FLOAT_ERROR);
+                bool brakeWouldReverseWheel = brakeTorqueApplied
+                    && Mathf.Abs(brakeDirection) > DriveCommon.FLOAT_ERROR
+                    && Mathf.Sign(predictedWheelRadps) != Mathf.Sign(brakeDirection);
+                w.SetBrakeStopPending(brakeWouldReverseWheel);
                 w.AddVelocity(wheelTorque * Time.fixedDeltaTime / w.wheelMoment);
             }
         }
@@ -923,7 +954,7 @@ namespace DriveIt.Vehicles
                     else if (m_throttle == 0.0f && Time.time > m_nextGearChange && m_driveMode <= ENGINE_MODE_NEUTRAL)
                     {
                         m_driveMode++;
-                        m_nextGearChange = Time.time + GEAR_RESP;
+                        m_nextGearChange = Time.time + GEAR_RESP_AUTO;
                     }
                     if (m_driveMode > ENGINE_MODE_NEUTRAL)
                     {
@@ -966,7 +997,7 @@ namespace DriveIt.Vehicles
                     else if (m_throttle == 0.0f && Time.time > m_nextGearChange && m_driveMode >= ENGINE_MODE_NEUTRAL)
                     {
                         m_driveMode--;
-                        m_nextGearChange = Time.time + GEAR_RESP;
+                        m_nextGearChange = Time.time + GEAR_RESP_AUTO;
                     }
                     if (m_driveMode < ENGINE_MODE_NEUTRAL)
                     {
@@ -994,7 +1025,7 @@ namespace DriveIt.Vehicles
                 if (m_driveMode != ENGINE_MODE_NEUTRAL && Time.time > m_nextGearChange)
                 {
                     m_driveMode = ENGINE_MODE_NEUTRAL;
-                    m_nextGearChange = Time.time + GEAR_RESP;
+                    m_nextGearChange = Time.time + GEAR_RESP_AUTO;
                 }
                 m_brake = 1.0f;
                 braking = true;
@@ -1262,19 +1293,20 @@ namespace DriveIt.Vehicles
 
             PhysicsFeedForwardWheelAndEngine(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
 
-            int groundedWheelCount = 0;
+            int brakeHoldWheelCount = 0;
             foreach (Wheel w in m_wheelObjects)
             {
-                if (w.isOnGround)
+                if (w.isOnGround
+                    && (m_brake > DriveCommon.FLOAT_ERROR
+                        || (m_handbrake > DriveCommon.FLOAT_ERROR && !w.isFront)))
                 {
-                    groundedWheelCount++;
+                    brakeHoldWheelCount++;
                 }
             }
 
-            bool applyBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
+            bool brakeHoldRequested = (m_brake > DriveCommon.FLOAT_ERROR || m_handbrake > DriveCommon.FLOAT_ERROR)
                 && m_throttle <= DriveCommon.FLOAT_ERROR
-                && vehicleVel.magnitude <= parkSpeed
-                && groundedWheelCount > 0;
+                && brakeHoldWheelCount > 0;
 
             foreach (Wheel w in m_wheelObjects)
             {
@@ -1326,25 +1358,32 @@ namespace DriveIt.Vehicles
                     float maxRollingImpulse = TireImpulseLimitFromSlip(solverSlip, w.wheelOptimalLongitudinalSlip, TIRE_LONG_SLIDE_FALLOFF, peakLongImpulse, slideLongImpulse);
                     float longImpulse = Mathf.Clamp(rollingImpulse, -maxRollingImpulse, maxRollingImpulse);
 
-                    if (applyBrakeHold)
-                    {
-                        Vector3 gravityForce = Vector3.down * (ModSettings.Gravity * m_vehicleRigidBody.mass);
-                        staticHoldImpulse = -Vector3.Dot(gravityForce, w.wheelGroundTangent)
-                            * Time.fixedDeltaTime / groundedWheelCount;
-                        longImpulse += staticHoldImpulse;
+                    bool wheelBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
+                        || (m_handbrake > DriveCommon.FLOAT_ERROR && !w.isFront);
+                    Vector3 gravityForce = Vector3.down * (ModSettings.Gravity * m_vehicleRigidBody.mass);
+                    float gravityHoldImpulse = -Vector3.Dot(gravityForce, w.wheelGroundTangent)
+                        * Time.fixedDeltaTime / brakeHoldWheelCount;
+                    float stopImpulse = -longSpeed * contactMass;
+                    float requiredStaticImpulse = gravityHoldImpulse + stopImpulse;
+                    float predictedWheelRadps = w.wheelRadps
+                        - longImpulse * w.wheelRadius / Mathf.Max(w.wheelMoment, DriveCommon.FLOAT_ERROR);
+                    bool wheelDirectionFlip = w.wheelBrakeStopPending
+                        || (Mathf.Abs(w.wheelRadps) > BRAKE_WHEEL_SPEED_MIN
+                            && Mathf.Sign(w.wheelRadps) != Mathf.Sign(predictedWheelRadps));
+                    bool staticImpulseAvailable = Mathf.Abs(requiredStaticImpulse)
+                        <= Mathf.Max(peakLongImpulse, DriveCommon.FLOAT_ERROR);
+                    bool staticStopConstraint = brakeHoldRequested
+                        && wheelBrakeHold
+                        && (wheelDirectionFlip || staticImpulseAvailable);
 
-                        if (Mathf.Abs(longSpeed) > BRAKE_CONTACT_SPEED_MIN)
-                        {
-                            float holdContactMass = CalculateContactEffectiveMass(w.wheelContactPoint, w.wheelGroundTangent);
-                            float stopImpulse = -longSpeed * holdContactMass;
-                            float brakeImpulseLimit = m_brake * w.wheelBrakeForce * Time.fixedDeltaTime;
-                            float brakeImpulse = Mathf.Clamp(
-                                stopImpulse,
-                                -Mathf.Min(brakeImpulseLimit, peakLongImpulse),
-                                Mathf.Min(brakeImpulseLimit, peakLongImpulse));
-                            longImpulse += brakeImpulse;
-                            staticHoldImpulse += brakeImpulse;
-                        }
+                    if (staticStopConstraint)
+                    {
+                        // Static friction must cancel both existing contact
+                        // motion and the component of gravity along the road.
+                        // This remains valid for a vehicle creeping downhill,
+                        // without relying on a vehicle-speed threshold.
+                        staticHoldImpulse = requiredStaticImpulse;
+                        longImpulse += staticHoldImpulse;
                     }
 
                     float lateralImpulse = -TireImpulseFromSlip(w.wheelLateralSlipAngle, TIRE_LAT_PEAK_ANGLE, TIRE_LAT_SLIDE_FALLOFF, peakLatImpulse, slideLatImpulse);
@@ -1364,6 +1403,19 @@ namespace DriveIt.Vehicles
 
                     w.AddImpulses(impulseX: lateralImpulse, impulseZ: longImpulse - staticHoldImpulse);
                     w.AddImpulses(impulseZ: staticHoldImpulse, applyWheelReaction: false);
+
+                    if (staticStopConstraint)
+                    {
+                        // The static constraint owns the final wheel state.
+                        // Match the wheel to the predicted post-impulse
+                        // contact speed instead of allowing a residual
+                        // reverse-RPS overshoot into the next tick.
+                        float constrainedContactSpeed = longSpeed
+                            + longImpulse / Mathf.Max(contactMass, DriveCommon.FLOAT_ERROR);
+                        w.SetVelocity(Mathf.Abs(constrainedContactSpeed) <= BRAKE_STATIC_SPEED_DEADBAND
+                            ? 0.0f
+                            : constrainedContactSpeed / Mathf.Max(w.wheelRadius, DriveCommon.FLOAT_ERROR));
+                    }
 
                     netImpulse += w.wheelNormalImpulse * w.wheelGroundNormal;
                     netImpulse += w.wheelBinormalImpulse * w.wheelGroundBinormal;

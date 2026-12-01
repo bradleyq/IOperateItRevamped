@@ -33,6 +33,7 @@ namespace DriveIt.Vehicles
         public float wheelLongitudinalSlip { get => longitudinalSlip; }
         public float wheelLateralSlipAngle { get => lateralSlipAngle; }
         public float wheelRelativeSlipVelocity { get => relativeSlipVelocity; }
+        public bool wheelBrakeStopPending { get => brakeStopPending; }
         public float wheelOptimalLongitudinalSlip { get => GRIP_OPTIM_SLIP; }
         public float wheelHighLongitudinalSlip { get => GRIP_HIGH_SLIP; }
         public float wheelOptimSlip { get => slip - GRIP_OPTIM_SLIP; }
@@ -79,6 +80,7 @@ namespace DriveIt.Vehicles
         private float longitudinalSlip;
         private float lateralSlipAngle;
         private float relativeSlipVelocity;
+        private bool brakeStopPending;
         private bool onGround;
         private bool powered;
         private bool steerable;
@@ -120,6 +122,7 @@ namespace DriveIt.Vehicles
             w.longitudinalSlip = 0.0f;
             w.lateralSlipAngle = 0.0f;
             w.relativeSlipVelocity = 0.0f;
+            w.brakeStopPending = false;
             w.onGround = false;
             w.powered = isPowered;
             w.steerable = isSteerable;
@@ -153,6 +156,11 @@ namespace DriveIt.Vehicles
         public void SetVelocity(float radps)
         {
             this.radps = radps;
+        }
+
+        public void SetBrakeStopPending(bool pending)
+        {
+            this.brakeStopPending = pending;
         }
 
         public void OnDestroy()
