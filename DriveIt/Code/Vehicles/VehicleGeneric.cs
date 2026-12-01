@@ -61,7 +61,6 @@ namespace DriveIt.Vehicles
         private const float TIRE_FORCE_CURVE_ONE = 1.0f;
         private const float TIRE_FORCE_ELLIPSE_LIMIT = 1.0f;
         private const float TIRE_LOW_SPEED_THRESHOLD = 1.0f;
-        private const float ABS_LOW_SPEED_THRESHOLD = 1.0f;
         private const float BRAKE_WHEEL_SPEED_MIN = 0.1f;
         private const float BRAKE_CONTACT_SPEED_MIN = 0.02f;
         private const float TCS_SPORT_INTERVENTION = 0.65f;
@@ -806,13 +805,26 @@ namespace DriveIt.Vehicles
                 float brakeDirection = CalculateBrakeDirection(w);
 
                 float serviceBrakeTorque = totalBrake * w.wheelBrakeForce * w.wheelRadius;
-                wheelTorque -= brakeDirection * CalculateBrakeTorque(w, serviceBrakeTorque, wheelTorque);
+                // Once the vehicle is within park speed, the chassis-level
+                // brake hold below takes over. Do not keep applying wheel
+                // torque there, since it can reverse a nearly stationary
+                // wheel and restart the RPS oscillation.
+                bool useBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
+                    && m_throttle <= DriveCommon.FLOAT_ERROR
+                    && vehicleVel.magnitude <= parkSpeed;
+                if (!useBrakeHold)
+                {
+                    wheelTorque -= brakeDirection * serviceBrakeTorque;
+                }
 
                 // braking Handbrake
                 float handBrake = m_handbrake;
 
                 float handBrakeTorque = handBrake * w.wheelHandbrakeForce * w.wheelRadius;
-                wheelTorque -= brakeDirection * CalculateBrakeTorque(w, handBrakeTorque, wheelTorque);
+                if (!useBrakeHold)
+                {
+                    wheelTorque -= brakeDirection * handBrakeTorque;
+                }
 
                 w.AddVelocity(wheelTorque * Time.fixedDeltaTime / w.wheelMoment);
             }
@@ -851,15 +863,6 @@ namespace DriveIt.Vehicles
                 return TIRE_FORCE_CURVE_ONE;
             }
 
-            // The normalized slip ratio is intentionally stabilized near zero
-            // speed, so it is not a reliable ABS signal there. Preserve full
-            // brake authority for the final stopping phase.
-            float contactSpeed = Mathf.Abs(Vector3.Dot(wheel.wheelContactVelocity, wheel.wheelGroundTangent));
-            if (contactSpeed <= ABS_LOW_SPEED_THRESHOLD)
-            {
-                return TIRE_FORCE_CURVE_ONE;
-            }
-
             float slip = Mathf.Abs(wheel.wheelLongitudinalSlip);
             float absTarget = wheel.wheelOptimalLongitudinalSlip * ABS_TARGET_SLIP_FACTOR;
             if (slip <= absTarget)
@@ -885,19 +888,6 @@ namespace DriveIt.Vehicles
 
             float contactSpeed = Vector3.Dot(wheel.wheelContactVelocity, wheel.wheelGroundTangent);
             return Mathf.Sign(contactSpeed);
-        }
-
-        private static float CalculateBrakeTorque(Wheel wheel, float requestedTorque, float wheelTorque)
-        {
-            if (requestedTorque <= DriveCommon.FLOAT_ERROR)
-            {
-                return 0.0f;
-            }
-
-            float availableTorque = Mathf.Abs(wheelTorque
-                + wheel.wheelRadps * wheel.wheelMoment / Time.fixedDeltaTime);
-
-            return Mathf.Min(requestedTorque, availableTorque);
         }
 
         // PostProcess function that runs after all physics calculations.
@@ -1283,7 +1273,7 @@ namespace DriveIt.Vehicles
 
             bool applyBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
                 && m_throttle <= DriveCommon.FLOAT_ERROR
-                && vehicleVel.magnitude <= 2.0f * parkSpeed
+                && vehicleVel.magnitude <= parkSpeed
                 && groundedWheelCount > 0;
 
             foreach (Wheel w in m_wheelObjects)
@@ -1333,24 +1323,16 @@ namespace DriveIt.Vehicles
                     // TCS and effects.
                     float solverSpeedReference = Mathf.Max(Mathf.Abs(longSpeed), TIRE_LOW_SPEED_THRESHOLD);
                     float solverSlip = relativeSpeed / solverSpeedReference;
-                    float curveImpulse = TireImpulseFromSlip(solverSlip, w.wheelOptimalLongitudinalSlip, TIRE_LONG_SLIDE_FALLOFF, peakLongImpulse, slideLongImpulse);
-                    float maxRollingImpulse = Mathf.Abs(curveImpulse);
+                    float maxRollingImpulse = TireImpulseLimitFromSlip(solverSlip, w.wheelOptimalLongitudinalSlip, TIRE_LONG_SLIDE_FALLOFF, peakLongImpulse, slideLongImpulse);
                     float longImpulse = Mathf.Clamp(rollingImpulse, -maxRollingImpulse, maxRollingImpulse);
 
                     if (applyBrakeHold)
                     {
-                        // Static tire friction must also counter the component
-                        // of gravity along the road. Without this, gravity is
-                        // applied after the friction pass and produces a small
-                        // downhill creep every fixed step.
                         Vector3 gravityForce = Vector3.down * (ModSettings.Gravity * m_vehicleRigidBody.mass);
                         staticHoldImpulse = -Vector3.Dot(gravityForce, w.wheelGroundTangent)
                             * Time.fixedDeltaTime / groundedWheelCount;
                         longImpulse += staticHoldImpulse;
 
-                        // Add a bounded stopping impulse for the final low-speed
-                        // phase. This intentionally favors a clean stop over a
-                        // perfectly physical brake-locking transient.
                         if (Mathf.Abs(longSpeed) > BRAKE_CONTACT_SPEED_MIN)
                         {
                             float holdContactMass = CalculateContactEffectiveMass(w.wheelContactPoint, w.wheelGroundTangent);
@@ -1380,9 +1362,6 @@ namespace DriveIt.Vehicles
                         lateralImpulse /= ellipseDemand;
                     }
 
-                    // Static hold friction is balanced by the brake and should
-                    // not spin the wheel. Only the rolling tire impulse gets an
-                    // equal-and-opposite wheel angular reaction.
                     w.AddImpulses(impulseX: lateralImpulse, impulseZ: longImpulse - staticHoldImpulse);
                     w.AddImpulses(impulseZ: staticHoldImpulse, applyWheelReaction: false);
 
@@ -1433,6 +1412,23 @@ namespace DriveIt.Vehicles
             }
 
             return Mathf.Sign(slip) * peakImpulse * forceRatio;
+        }
+
+        private static float TireImpulseLimitFromSlip(float slip, float peakSlip, float slideFalloff, float peakImpulse, float slideImpulse)
+        {
+            if (peakImpulse <= DriveCommon.FLOAT_ERROR)
+            {
+                return 0.0f;
+            }
+
+            float magnitude = Mathf.Abs(slip);
+            if (magnitude <= peakSlip)
+            {
+                return peakImpulse;
+            }
+
+            float slideBlend = TIRE_FORCE_CURVE_ONE - Mathf.Exp(-(magnitude - peakSlip) / Mathf.Max(slideFalloff, DriveCommon.FLOAT_ERROR));
+            return Mathf.Lerp(peakImpulse, slideImpulse, slideBlend);
         }
 
         private void LimitVelocity()

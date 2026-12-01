@@ -270,8 +270,10 @@ namespace DriveIt.Vehicles
             this.impulse.z += impulseZ;
             if (applyWheelReaction)
             {
-                // Apply the equal-and-opposite angular reaction immediately so
-                // the wheel and chassis use the same contact solve step.
+                // Apply the equal-and-opposite angular reaction immediately so the
+                // wheel and chassis use the same contact solve step. Static brake
+                // hold impulses intentionally bypass this reaction: they represent
+                // a ground-to-chassis constraint, not a request to spin the wheel.
                 this.radps -= impulseZ * this.radius / Mathf.Max(this.moment, DriveCommon.FLOAT_ERROR);
             }
         }

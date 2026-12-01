@@ -29,9 +29,9 @@ namespace DriveIt
         private const int TIRE_TRAIL_POOL = 64;
         private const float TIRE_TRAIL_END_DELAY = 0.1f;
         // Contact-patch relative speed thresholds, in m/s.
-        private const float TIRE_SQUEAL_SLIP_SPEED = 0.5f;
-        private const float TIRE_SQUEAL_FULL_SPEED = 2.0f;
-        private const float TIRE_MARK_SLIP_SPEED = 1.0f;
+        private const float TIRE_SQUEAL_SLIP_SPEED = 0.75f;
+        private const float TIRE_SQUEAL_FULL_SPEED = 3.0f;
+        private const float TIRE_MARK_SLIP_SPEED = 2.0f;
         private static readonly Color UI_BG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
         private static readonly Color UI_FG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
 
