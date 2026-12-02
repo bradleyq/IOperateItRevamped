@@ -41,6 +41,7 @@ namespace DriveIt.Vehicles
         private const float DRAG_WHEEL_POWERED = 0.25f;
         private const float DRAG_WHEEL = 0.15f;
         private const float MOMENT_WHEEL = 1.5f;
+        private const float DRIVETRAIN_REACTION_FACTOR = 1.0f;
         private const float DIFF_LSD_FACTOR_LOW = 0.05f;
         private const float DIFF_LSD_FACTOR_HIGH = 0.25f;
         private const float ENGINE_PEAK_RPS = 900.0f;
@@ -814,6 +815,13 @@ namespace DriveIt.Vehicles
                 float tcsFactor = CalculateTcsFactor(w, wheelTorque);
                 wheelTorque *= tcsFactor;
 
+                // React only the drivetrain torque through the axle. Brake
+                // torque is intentionally excluded from this body reaction.
+                Vector3 wheelAxleAxis = w.transform.TransformDirection(Vector3.right).normalized;
+                m_vehicleRigidBody.AddTorque(
+                    -wheelAxleAxis * wheelTorque * Time.fixedDeltaTime * DRIVETRAIN_REACTION_FACTOR,
+                    ForceMode.Impulse);
+
                 // braking ABS
                 float totalBrake = m_brake * CalculateAbsFactor(w);
                 float brakeDirection = CalculateBrakeDirection(w);
@@ -1357,6 +1365,7 @@ namespace DriveIt.Vehicles
                     float solverSlip = relativeSpeed / solverSpeedReference;
                     float maxRollingImpulse = TireImpulseLimitFromSlip(solverSlip, w.wheelOptimalLongitudinalSlip, TIRE_LONG_SLIDE_FALLOFF, peakLongImpulse, slideLongImpulse);
                     float longImpulse = Mathf.Clamp(rollingImpulse, -maxRollingImpulse, maxRollingImpulse);
+                    float staticGravityImpulse = 0.0f;
 
                     bool wheelBrakeHold = m_brake > DriveCommon.FLOAT_ERROR
                         || (m_handbrake > DriveCommon.FLOAT_ERROR && !w.isFront);
@@ -1383,6 +1392,7 @@ namespace DriveIt.Vehicles
                         // This remains valid for a vehicle creeping downhill,
                         // without relying on a vehicle-speed threshold.
                         staticHoldImpulse = requiredStaticImpulse;
+                        staticGravityImpulse = gravityHoldImpulse;
                         longImpulse += staticHoldImpulse;
                     }
 
@@ -1398,6 +1408,7 @@ namespace DriveIt.Vehicles
                     {
                         longImpulse /= ellipseDemand;
                         staticHoldImpulse /= ellipseDemand;
+                        staticGravityImpulse /= ellipseDemand;
                         lateralImpulse /= ellipseDemand;
                     }
 
@@ -1410,8 +1421,9 @@ namespace DriveIt.Vehicles
                         // Match the wheel to the predicted post-impulse
                         // contact speed instead of allowing a residual
                         // reverse-RPS overshoot into the next tick.
+                        float wheelStateImpulse = longImpulse - staticGravityImpulse;
                         float constrainedContactSpeed = longSpeed
-                            + longImpulse / Mathf.Max(contactMass, DriveCommon.FLOAT_ERROR);
+                            + wheelStateImpulse / Mathf.Max(contactMass, DriveCommon.FLOAT_ERROR);
                         w.SetVelocity(Mathf.Abs(constrainedContactSpeed) <= BRAKE_STATIC_SPEED_DEADBAND
                             ? 0.0f
                             : constrainedContactSpeed / Mathf.Max(w.wheelRadius, DriveCommon.FLOAT_ERROR));
