@@ -157,7 +157,7 @@ namespace DriveIt.Vehicles
                 slipping |= w.wheelHighSlip > 0.0f;
             }
 
-            if (vehicleVel.magnitude < 3.0f && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
+            if (vehicleVel.magnitude < LowSpeed.STOP && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
             {
                 Vector3 sideVec = Vector3.Cross(forwardVec, upVec).normalized;
                 m_vehicleRigidBody.velocity = m_vehicleRigidBody.velocity - Vector3.Dot(m_vehicleRigidBody.velocity, sideVec) * sideVec;
@@ -173,6 +173,14 @@ namespace DriveIt.Vehicles
             {
                 m_camSet = true;
                 DriveCam.instance.SetCamAxes(DriveCam.CamAxes.XYZ);
+            }
+        }
+
+        protected override void PhysicsFrictionCalculation(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
+        {
+            foreach (Wheel w in m_wheelObjects)
+            {
+                w.SetFriction(ModSettings.GripCoeffS * 4.0f, ModSettings.GripCoeffS);
             }
         }
 

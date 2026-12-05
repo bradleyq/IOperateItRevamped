@@ -8,12 +8,14 @@ namespace DriveIt.Vehicles
     {
         private const float GRIP_SLIP_SPEED_LOW = 8.0f;
         private const float GRIP_SLIP_SPEED_HIGH = 40.0f;
-        private const float SLIP_SPEED_REFERENCE_MIN = 1.0f;
+        private const float SLIP_SPEED_REFERENCE_MIN = LowSpeed.SLIP_FLOOR;
+        private const float RELAXATION_LENGTH = 0.3f;
+        private const float RELAXATION_MIN_SPEED = LowSpeed.HOLD;
 
         public const float GRIP_HIGH_SLIP = 0.5f;
         public const float GRIP_OPTIM_SLIP = 0.2f;
         public const float VALID_INCLINE = 0.5f;
-
+        public float wheelLateralSlipAngleFiltered { get => lateralSlipAngleFiltered; }
         public bool isOnGround { get => onGround; }
         public MapUtils.COLLISION_TYPE wheelGroundType { get => groundType; }
         public Vector3 wheelGroundNormal { get => normal; }
@@ -79,6 +81,7 @@ namespace DriveIt.Vehicles
         private float slip;
         private float longitudinalSlip;
         private float lateralSlipAngle;
+        private float lateralSlipAngleFiltered;
         private float relativeSlipVelocity;
         private bool brakeStopPending;
         private bool onGround;
@@ -87,6 +90,7 @@ namespace DriveIt.Vehicles
         private bool inverted;
         private bool front;
         private bool right;
+
 
         public static Wheel InstanceWheel(VehicleGeneric parent, Vector3 localpos, float moment, float radius, bool isPowered = true, bool isSteerable = false, bool isInvertedSteer = false)
         {
@@ -240,6 +244,8 @@ namespace DriveIt.Vehicles
 
                     this.longitudinalSlip = slipVelocityLongitudinal / speedReference;
                     this.lateralSlipAngle = Mathf.Atan2(lateralSpeed, speedReference);
+                    float relax = Mathf.Clamp01(Mathf.Max(Mathf.Abs(longSpeed), RELAXATION_MIN_SPEED) * Time.fixedDeltaTime / RELAXATION_LENGTH);
+                    this.lateralSlipAngleFiltered += (this.lateralSlipAngle - this.lateralSlipAngleFiltered) * relax;
 
                     // Combined slip is retained for effects/debugging, while TCS
                     // and ABS use longitudinalSlip directly.
@@ -254,6 +260,8 @@ namespace DriveIt.Vehicles
                 this.travel = 0.0f;
                 this.gameObject.transform.localPosition = this.origin;
             }
+
+            if (!this.onGround) this.lateralSlipAngleFiltered = 0.0f;
         }
 
         public void SetFriction(float coeffX, float coeffZ)

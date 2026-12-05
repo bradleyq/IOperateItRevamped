@@ -1,4 +1,5 @@
 ﻿using DriveIt.Settings;
+using DriveIt.Utils;
 using UnityEngine;
 
 namespace DriveIt.Vehicles
@@ -90,7 +91,7 @@ namespace DriveIt.Vehicles
                 slipping |= w.wheelHighSlip > 0.0f;
             }
 
-            if (vehicleVel.magnitude < 3.0f && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
+            if (vehicleVel.magnitude < LowSpeed.STOP && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
             {
                 Vector3 sideVec = Vector3.Cross(forwardVec, upVec).normalized;
                 m_vehicleRigidBody.velocity = m_vehicleRigidBody.velocity - Vector3.Dot(m_vehicleRigidBody.velocity, sideVec) * sideVec;

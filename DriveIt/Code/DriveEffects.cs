@@ -29,11 +29,28 @@ namespace DriveIt
         private const int TIRE_TRAIL_POOL = 64;
         private const float TIRE_TRAIL_END_DELAY = 0.1f;
         // Contact-patch relative speed thresholds, in m/s.
-        private const float TIRE_SQUEAL_SLIP_SPEED = 0.75f;
-        private const float TIRE_SQUEAL_FULL_SPEED = 3.0f;
-        private const float TIRE_MARK_SLIP_SPEED = 2.0f;
+        private const float TIRE_SQUEAL_SLIP_SPEED = 2.0f;
+        private const float TIRE_SQUEAL_FULL_SPEED = 6.0f;
+        private const float TIRE_MARK_SLIP_SPEED = 4.0f;
+        // Contact-patch slip speed (m/s) at which smoke starts and reaches full density.
+        private const float SLIP_SPEED_START = 6.0f;
+        private const float SLIP_SPEED_FULL = 15.0f;
+        // Below this combined intensity a wheel emits nothing.
+        private const float MIN_INTENSITY = 0.02f;
+        // Lift of the spawn point off the road surface (m), so particles do not start inside the road mesh.
+        private const float CONTACT_LIFT = 0.05f;
+        // Fraction of the contact patch's ground velocity the smoke inherits.
+        private const float VELOCITY_CARRY = 0.5f;
+        // Smoke is thrown along the slip direction: backwards under wheelspin, forwards under lockup.
+        private const float SLIP_THROW = 0.0f;
+        private const float MAX_THROW = 1.0f;
+        // Wheel radius (m) that gets a 1.0 size scale, and the scale range for small and large wheels.
+        private const float MIN_SIZE_SCALE = 0.1f;
+        private const float MAX_SIZE_SCALE = 5.0f;
+
         private static readonly Color UI_BG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
         private static readonly Color UI_FG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
+        private static readonly Color SMOKE_COLOR = new Color(0.8f, 0.8f, 0.85f, 0.85f);
 
         private struct NetInfoBackup
         {
@@ -86,6 +103,7 @@ namespace DriveIt
         private List<EffectInfo> m_dustEffects = new List<EffectInfo>();
         private List<EffectInfo> m_specialEffects = new List<EffectInfo>();
         private Dictionary<VehicleInfo.MeshInfo, MeshRenderer> m_subMeshMap = new Dictionary<VehicleInfo.MeshInfo, MeshRenderer>();
+        private SmokeEffect m_smokeEffect = null;
 
         private static GUIStyle s_speedoStyle;
         private static GUIStyle s_gearStyle;
@@ -112,6 +130,7 @@ namespace DriveIt
             }
         }
 
+        // Only if extras toggle is not consumed by DriveEffects. Expose toggle to external classes.
         public bool IsExtrasEnabled()
         {
             return m_isExtrasEnabled && m_specialEffects.Count == 0;
@@ -939,6 +958,8 @@ namespace DriveIt
                     }
                 }
             }
+
+            m_smokeEffect = SmokeEffect.CreateSmokeEffect();
         }
         private void PlayEffects()
         {
@@ -990,6 +1011,34 @@ namespace DriveIt
                         (w.wheelRelativeSlipVelocity - TIRE_SQUEAL_SLIP_SPEED)
                         / (TIRE_SQUEAL_FULL_SPEED - TIRE_SQUEAL_SLIP_SPEED));
                     DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip) * slipSpeedFactor, 0.8f + 0.4f * we.smoothSlip);
+                    
+                    // Slip past the optimum grows the smoke up to the heavy-slip point, slip speed filters out
+                    // crawling-speed slip so a parked car turning its wheels does not smoke.
+                    float slipRange = Mathf.Max(w.wheelHighLongitudinalSlip - w.wheelOptimalLongitudinalSlip, DriveCommon.FLOAT_ERROR);
+                    float slipFactor = Mathf.Clamp01((w.wheelSlip - w.wheelOptimalLongitudinalSlip) / slipRange);
+                    float speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - SLIP_SPEED_START) / (SLIP_SPEED_FULL - SLIP_SPEED_START));
+                    float intensity = slipFactor * speedFactor;
+
+                    Vector3 normal = w.wheelGroundNormal;
+                    Vector3 tangent = w.wheelGroundTangent;
+                    if (intensity >= MIN_INTENSITY && normal.sqrMagnitude > 0.5f && tangent.sqrMagnitude > 0.5f)
+                    {
+                        Vector3 contactVelocity = w.wheelContactVelocity;
+                        float longitudinalSlip = w.wheelRadps * w.wheelRadius - Vector3.Dot(contactVelocity, tangent);
+                        Vector3 smokeVelocity = contactVelocity * VELOCITY_CARRY
+                            - tangent * Mathf.Clamp(longitudinalSlip * SLIP_THROW, -MAX_THROW, MAX_THROW);
+
+                        // Plume points along the ground normal (matrix local +Z).
+                        Matrix4x4 matrixW = Matrix4x4.TRS(
+                            w.wheelContactPoint + normal * CONTACT_LIFT,
+                            Quaternion.LookRotation(normal, tangent),
+                            Vector3.one);
+                        float sizeScale = Mathf.Clamp(w.wheelRadius, MIN_SIZE_SCALE, MAX_SIZE_SCALE);
+                        Color smokeColor = SMOKE_COLOR;
+                        smokeColor.a = intensity;
+                        m_smokeEffect.EmitSmoke(matrixW, smokeVelocity, intensity, sizeScale, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo, smokeColor);
+                    }
+
                 }
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && Mathf.Abs(w.wheelRadps) > 10.0f)
                 {
@@ -1037,6 +1086,7 @@ namespace DriveIt
             m_regularEffects.Clear();
             m_dustEffects.Clear();
             m_specialEffects.Clear();
+            SmokeEffect.DestroySmokeEffect(m_smokeEffect);
         }
     }
 }

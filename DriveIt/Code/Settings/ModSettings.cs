@@ -27,7 +27,7 @@ namespace DriveIt.Settings
         public const float             DOWNFORCE = 10.0f;
         public const float             DRIVEBIAS = 0.5f;
         public const float             BRAKEBIAS = 0.5f;
-        public const float             SPRINGDAMP = 2.25f;
+        public const float             SPRINGDAMP = 2.0f;
         public const float             SPRINGOFFSET = -0.2f;
         public const float             SPRINGSWAYBAR = 77.0f;
         public const float             MASSCENTERHEIGHT = 0.1f;
@@ -38,8 +38,8 @@ namespace DriveIt.Settings
         public const float             BIKEDOWNFORCE = 15.0f;
         public const float             BIKEDRIVEBIAS = 0.6f;
         public const float             BIKEBRAKEBIAS = 0.0f;
-        public const float             BIKESPRINGDAMP = 4.0f;
-        public const float             BIKESPRINGOFFSET = -0.05f;
+        public const float             BIKESPRINGDAMP = 1.6f;
+        public const float             BIKESPRINGOFFSET = 0.0f;
         public const float             BIKEMASSCENTERHEIGHT = 0.05f;
         public const float             BIKEMASSCENTERBIAS = 0.5f;
 
@@ -48,7 +48,7 @@ namespace DriveIt.Settings
         public const float             BOATDOWNFORCE = 5.0f;
         public const float             BOATDRIVEBIAS = 0.25f;
         public const float             BOATBRAKEBIAS = 0.25f;
-        public const float             BOATSPRINGOFFSET = -0.25f;
+        public const float             BOATSPRINGOFFSET = 0.0f;
         public const float             BOATMASSCENTERHEIGHT = 0.1f;
         public const float             BOATMASSCENTERBIAS = 0.5f;
 
@@ -57,16 +57,16 @@ namespace DriveIt.Settings
         public const float             CARDOWNFORCE = 15.0f;
         public const float             CARDRIVEBIAS = 0.65f;
         public const float             CARBRAKEBIAS = 0.65f;
-        public const float             CARSPRINGDAMP = 3.3f;
-        public const float             CARSPRINGOFFSET = -0.1f;
+        public const float             CARSPRINGDAMP = 1.6f;
+        public const float             CARSPRINGOFFSET = 0.0f;
         public const float             CARSPRINGSWAYBAR = 97.0f;
-        public const float             CARMASSCENTERHEIGHT = 0.05f;
-        public const float             CARMASSCENTERBIAS = 0.55f;
+        public const float             CARMASSCENTERHEIGHT = 0.2f;
+        public const float             CARMASSCENTERBIAS = 0.5f;
         public const float             MIN_SPRING_DAMP = 0.1f;
 
         public const float             HELIENGINEPOWER = 800f;
-        public const float             HELISPRINGDAMP = 4.7f;
-        public const float             HELISPRINGOFFSET = -0.25f;
+        public const float             HELISPRINGDAMP = 2.0f;
+        public const float             HELISPRINGOFFSET = 0.0f;
         public const float             HELIMASSCENTERHEIGHT = 0.5f;
         public const float             HELIMASSCENTERBIAS = 0.5f;
 
@@ -74,7 +74,7 @@ namespace DriveIt.Settings
         public const float             PLANEBRAKINGFORCE = 200f;
         public const float             PLANEDOWNFORCE = -0.08f;
         public const float             PLANEBRAKEBIAS = 0.4f;
-        public const float             PLANESPRINGDAMP = 4.0f;
+        public const float             PLANESPRINGDAMP = 2.0f;
         public const float             PLANESPRINGOFFSET = -1.5f;
         public const float             PLANEMASSCENTERHEIGHT = 0.3f;
         public const float             PLANEMASSCENTERBIAS = 0.5f;

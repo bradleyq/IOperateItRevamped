@@ -12,7 +12,7 @@ namespace DriveIt.Vehicles
         private const float DRAG_FACTOR = 0.5f;
         private const float STAB_BOOST = 1.25f;
         private const float RIDE_HEIGHT = 1.0f;
-        private const float WATER_DAMP = 1.0f;
+        private const float WATER_DAMP = 0.2f;
 
         public override float springDamp { get => WATER_DAMP; }
         public override float springOffset { get => ModSettings.BoatSpringOffset; }
