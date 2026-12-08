@@ -176,14 +176,6 @@ namespace DriveIt.Vehicles
             }
         }
 
-        protected override void PhysicsFrictionCalculation(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
-        {
-            foreach (Wheel w in m_wheelObjects)
-            {
-                w.SetFriction(ModSettings.GripCoeffS * 4.0f, ModSettings.GripCoeffS);
-            }
-        }
-
         protected override void PhysicsFeedbackWheelAndEngine(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
             float radpsTrans = 0.0f;

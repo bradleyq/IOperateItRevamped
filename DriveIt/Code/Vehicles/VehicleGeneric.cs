@@ -5,7 +5,6 @@ using DriveIt.Utils;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
-using static ParadeGroupInfo;
 
 namespace DriveIt.Vehicles
 {
@@ -346,6 +345,8 @@ namespace DriveIt.Vehicles
 
             m_vehicleCollider.size = adjustedBounds;
             m_vehicleCollider.center = new Vector3(0.0f, adjustedY + 0.5f * adjustedBounds.y, adjustedZ + adjustedBounds.z * 0.5f);
+
+            m_vehicleRigidBody.ResetInertiaTensor();
 
             InitializeEnd();
 
@@ -1120,18 +1121,7 @@ namespace DriveIt.Vehicles
 
             foreach (Wheel w in m_wheelObjects)
             {
-                //if (w.isSteerable)
-                //{
-                //    w.gameObject.transform.localRotation = Quaternion.Euler(0, (w.isInvertedSteer ? -1.0f : 1.0f) * steerMax * m_steer, 0);
-                //}
-                //else
-                //{
-                //    w.gameObject.transform.localRotation = Quaternion.Euler(0, 0, 0);
-                //}
-
-                // calculate fist pass normal impulses. Update wheel suspension position.
                 w.CalcWheelState(upVec);
-
             }
 
             PhysicsAdjustSuspension(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
@@ -1198,7 +1188,7 @@ namespace DriveIt.Vehicles
             Vector3 pointResponse = Vector3.Cross(angularResponse, leverArm);
             float inverseMass = 1.0f / Mathf.Max(m_vehicleRigidBody.mass, DriveCommon.FLOAT_ERROR)
                 + Vector3.Dot(pointResponse, direction);
-            return 1.0f / Mathf.Max(inverseMass, DriveCommon.FLOAT_ERROR);
+            return 1.0f / inverseMass;
         }
 
         private void LimitVelocity()
