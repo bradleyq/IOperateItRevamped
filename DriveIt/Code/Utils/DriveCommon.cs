@@ -144,7 +144,7 @@ namespace DriveIt.Utils
         #region DriveIt General Constants
         public const float ROAD_WALL_HEIGHT = 0.75f;            // per tick height delta before the slope is considered a wall
         public const float ROAD_THICKNESS = 1.5f;               // height delta below road surface to be considered still part of the road
-        public const float FLOAT_ERROR = 0.01f;                 // a small float value
+        public const float FLOAT_ERROR = 0.001f;                // a small float value
         public const float FLOAT_CENTER = 0.5f;                 // normalized center value 0.5
         public const float FLOAT_ZERO = 0.0f;                   // float zero
         public const float MS_TO_KMPH = 3.6f;                   // m/s to kmph

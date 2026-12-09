@@ -242,22 +242,9 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsFeedForwardWheelAndEngine(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            foreach (Wheel w in m_wheelObjects)
-            {
-                float wheelTorque = 0.0f;
-
-                // braking ABS
-                float totalBrake = (w.wheelSlip < Wheel.GRIP_OPTIM_SLIP * 0.75f || !ModSettings.BrakingABS || !w.isOnGround) ? m_brake : 0.0f;
-
-                wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(totalBrake * w.wheelBrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
-
-                // braking Handbrake
-                float handBrake = m_handbrake;
-
-                wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(handBrake * w.wheelHandbrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
-
-                w.AddVelocity(wheelTorque * Time.fixedDeltaTime / w.wheelMoment);
-            }
+            // Wheel brakes, ABS, brake-stop flag and standstill assist. Planes have no wheel drive torque,
+            // so the shared drivetrain path only handles braking for them.
+            base.PhysicsFeedForwardWheelAndEngine(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
 
             Vector3 sideVec = Vector3.Cross(upVec, forwardVec).normalized;
             float densitySeaLevel = AIR_DENSITY_SEA * (ModSettings.Gravity / GRAVITY_STD);
