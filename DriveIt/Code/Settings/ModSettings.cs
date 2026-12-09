@@ -71,10 +71,10 @@ namespace DriveIt.Settings
         public const float             HELIMASSCENTERBIAS = 0.5f;
 
         public const float             PLANEENGINEPOWER = 30000f;
-        public const float             PLANEBRAKINGFORCE = 200f;
+        public const float             PLANEBRAKINGFORCE = 100f;
         public const float             PLANEDOWNFORCE = -0.08f;
         public const float             PLANEBRAKEBIAS = 0.4f;
-        public const float             PLANESPRINGDAMP = 2.0f;
+        public const float             PLANESPRINGDAMP = 1.0f;
         public const float             PLANESPRINGOFFSET = -1.5f;
         public const float             PLANEMASSCENTERHEIGHT = 0.3f;
         public const float             PLANEMASSCENTERBIAS = 0.5f;

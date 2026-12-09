@@ -146,7 +146,7 @@ namespace DriveIt.Vehicles
 
         public bool IsNeutral() { return m_gear == m_gearNeutral; }
 
-        public static VehicleGeneric InstanceVehicle(VehicleInfo info)
+        public static VehicleGeneric InstanceVehicle(VehicleInfo info, bool primary)
         {
             GameObject vgo = new GameObject("VehicleObject");
             VehicleGeneric vehicle;
@@ -201,7 +201,7 @@ namespace DriveIt.Vehicles
             {
                 vehicle = vgo.AddComponent<VehicleBike>();
             }
-            else if (fronts + rears > 2 &&
+            else if ((fronts + rears > 2 || (!primary && fronts + rears > 0)) &&
                 (info.m_vehicleType == VehicleInfo.VehicleType.Car ||
                 info.m_vehicleType == VehicleInfo.VehicleType.Trolleybus))
             {
@@ -213,6 +213,8 @@ namespace DriveIt.Vehicles
             }
 
             vehicle.m_vehicleInfo = info;
+            vehicle.m_isTrailer = !primary;
+            if (primary) s_primaryVehicle = vehicle;
 
             return vehicle;
         }
@@ -233,11 +235,8 @@ namespace DriveIt.Vehicles
             return s_joint;
         }
 
-        public void Initialize(Vector3 position, Quaternion rotation, VehicleInfo vehicleInfo, Vehicle.Flags vehicleFlags, int variation, Color vehicleColor, bool setColor, bool setPrimary = false)
+        public void Initialize(Vector3 position, Quaternion rotation, VehicleInfo vehicleInfo, Vehicle.Flags vehicleFlags, int variation, Color vehicleColor, bool setColor)
         {
-            if (setPrimary) s_primaryVehicle = this;
-
-            m_isTrailer = !setPrimary;
             m_vehicleColor = vehicleColor;
             m_vehicleColor.a = 0; // Make sure blinking is not set.
             m_variationMaskInv = ~(1u << variation);
@@ -311,8 +310,8 @@ namespace DriveIt.Vehicles
                 }
                 else if (frontCount > 0)
                 {
-                    frontBraking = brakingForce * DriveCommon.KN_TO_N / rearCount;
-                    frontEBraking = brakingForce * DriveCommon.KN_TO_N / rearCount;
+                    frontBraking = brakingForce * DriveCommon.KN_TO_N / frontCount;
+                    frontEBraking = brakingForce * DriveCommon.KN_TO_N / frontCount;
                     rearBraking = 0.0f;
                     rearEBraking = 0.0f;
                 }

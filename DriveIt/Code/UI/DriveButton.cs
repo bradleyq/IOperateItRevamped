@@ -64,7 +64,7 @@ namespace DriveIt.UI
         }
 
         private UIButton CreateDriveButton<T>(T panel) where T : WorldInfoPanel, new()
-        {            
+        {
             UIButton button = panel.component.AddUIComponent<UIButton>();
             DriveCommon.FormatDriveButton(button);
             button.name = panel.component.name + "_Drive";
@@ -72,27 +72,32 @@ namespace DriveIt.UI
             button.eventClick += (_, p) =>
             {
                 InstanceID instanceID = WorldInfoPanel.GetCurrentInstanceID();
+                InfoManager.InfoMode infoMode = Singleton<InfoManager>.instance.CurrentMode;
+                InfoManager.SubInfoMode infoSubMode = Singleton<InfoManager>.instance.CurrentSubMode;
                 if (instanceID.Type == InstanceType.Vehicle)
                 {
                     ref Vehicle vehicle = ref Singleton<VehicleManager>.instance.m_vehicles.m_buffer[instanceID.Vehicle];
-                    Color color = vehicle.Info.m_vehicleAI.GetColor(instanceID.Vehicle, ref vehicle, Singleton<InfoManager>.instance.CurrentMode, Singleton<InfoManager>.instance.CurrentSubMode);
+                    Color color = vehicle.Info.m_vehicleAI.GetColor(instanceID.Vehicle, ref vehicle, infoMode, infoSubMode);
+                    Color colorAlt = color;
                     VehicleInfo vehicleAltInfo = null;
                     Vehicle.Flags flagsAlt = 0;
                     int variationAlt = 0;
                     if (vehicle.m_trailingVehicle > 0)
                     {
-                        ref Vehicle vehicleAlt = ref Singleton<VehicleManager>.instance.m_vehicles.m_buffer[vehicle.m_trailingVehicle];
+                        ushort trailerId = vehicle.m_trailingVehicle;
+                        ref Vehicle vehicleAlt = ref Singleton<VehicleManager>.instance.m_vehicles.m_buffer[trailerId];
                         vehicleAltInfo = vehicleAlt.Info;
                         flagsAlt = vehicleAlt.m_flags;
                         variationAlt = vehicleAlt.m_gateIndex;
+                        colorAlt = vehicleAltInfo.m_vehicleAI.GetColor(trailerId, ref vehicleAlt, infoMode, infoSubMode);
                     }
-                    DriveController.instance.StartDriving(vehicle.GetLastFramePosition(), vehicle.GetLastFrameData().m_rotation, vehicle.Info, vehicle.m_flags, vehicle.m_gateIndex, vehicleAltInfo, flagsAlt, variationAlt, color, true);
+                    DriveController.instance.StartDriving(vehicle.GetLastFramePosition(), vehicle.GetLastFrameData().m_rotation, vehicle.Info, vehicle.m_flags, vehicle.m_gateIndex, vehicleAltInfo, flagsAlt, variationAlt, color, true, colorAlt, true);
                     MainPanel.instance._vehicleList.FindItem<uint>(vehicle.m_infoIndex);
                 }
                 else if (instanceID.Type == InstanceType.ParkedVehicle)
                 {
                     ref VehicleParked vehicleParked = ref Singleton<VehicleManager>.instance.m_parkedVehicles.m_buffer[instanceID.ParkedVehicle];
-                    Color color = vehicleParked.Info.m_vehicleAI.GetColor(instanceID.Vehicle, ref vehicleParked, Singleton<InfoManager>.instance.CurrentMode, Singleton<InfoManager>.instance.CurrentSubMode);
+                    Color color = vehicleParked.Info.m_vehicleAI.GetColor(instanceID.Vehicle, ref vehicleParked, infoMode, infoSubMode);
                     DriveController.instance.StartDriving(vehicleParked.m_position, vehicleParked.m_rotation, vehicleParked.Info, 0, 0, null, 0, 0, color, true);
                     MainPanel.instance._vehicleList.FindItem<uint>(vehicleParked.m_infoIndex);
                 }
