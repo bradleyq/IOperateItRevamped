@@ -92,11 +92,6 @@ namespace DriveIt.Utils
         /// Emits smoke at the origin of <paramref name="matrix"/>. The matrix's local +Z is the direction the smoke
         /// plume points in (the ground normal, for tire smoke).
         /// </summary>
-        /// <param name="matrix">Spawn point and plume orientation (world space).</param>
-        /// <param name="velocity">Velocity the particles start with, before the random plume spread.</param>
-        /// <param name="intensity">0..1 emission density; 1 is PARTICLES_PER_SECOND.</param>
-        /// <param name="sizeScale">Scales particle size and spawn radius (bigger wheels, bigger smoke).</param>
-        /// <param name="timeDelta">Simulation time since the last emit call, in seconds.</param>
         public void EmitSmoke(Matrix4x4 matrix, Vector3 velocity, float intensity, float sizeScale, float timeDelta, RenderManager.CameraInfo cameraInfo, Color color)
         {
             if (m_particleSystem == null || intensity <= 0.0f || timeDelta <= 0.0f)

@@ -156,6 +156,10 @@ namespace DriveIt.Utils
         public const float LINKAGE_K = 5000000.0f;              // vehicle linkage spring tension
         public const float LINKAGE_D = 4000000.0f;              // vehicle linkage damping
         public const float LINKAGE_A = 10.0f;                   // vehicle angle limit
+        public const float LOW_SPEED_PARK = 0.25f;              // standstill state: gear/auto-neutral logic, "stopped" detection (~0.56 mph)
+        public const float LOW_SPEED_STOP = 0.6f;               // effectively stopped (~1.3 mph): standstill assist (velocity and yaw damping), lateral grip fully static, subclass braked lateral-velocity kill
+        public const float LOW_SPEED_HOLD = 2.0f;               // low-speed handling range (~4.5 mph): brake static hold, ABS cutoff, slip-angle filter speed floor
+        public const float LOW_SPEED_SLIP_FLOOR = 1.0f;         // minimum reference speed in the slip-ratio denominator (shared by Wheel and tire/TCS/ABS code)
 
         public enum TRACTIONCTL_LEVEL
         {

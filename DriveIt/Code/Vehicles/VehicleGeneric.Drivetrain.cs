@@ -34,15 +34,14 @@ namespace DriveIt.Vehicles
 
         // ABS: per-wheel brake pressure state released when a wheel locks and re-applied as it recovers
         private const float DT_ABS_TARGET = 0.75f;         // fraction of the optimal slip
-        private const float DT_ABS_MIN_SPEED = LowSpeed.HOLD; // below this ABS is off; the brake hold takes over
+        private const float DT_ABS_MIN_SPEED = DriveCommon.LOW_SPEED_HOLD; // below this ABS is off; the brake hold takes over
         private const float DT_ABS_RELEASE_RATE = 15.0f;   // pressure units per second
         private const float DT_ABS_APPLY_RATE = 5.0f;
         private const float DT_ABS_MIN_PRESSURE = 0.05f;
 
         // Standstill assist
-        private const float DT_STOP_ASSIST_SPEED = LowSpeed.STOP;
+        private const float DT_STOP_ASSIST_SPEED = DriveCommon.LOW_SPEED_STOP;
         private const float DT_STOP_YAW_DAMP = 12.0f;      // 1/s
-        private const float DT_STOP_YAW_SNAP = 0.01f;      // rad/s
         private const float DT_STOP_STEER_DEADBAND = 0.05f;
 
         private float[] m_absPressure;
@@ -138,9 +137,7 @@ namespace DriveIt.Vehicles
         private void ApplyStandstillAssist(Vector3 upVec)
         {
             if (m_wheelObjects.Count == 0
-                || (m_vehicleInfo != null
-                    && (m_vehicleInfo.m_vehicleType == VehicleInfo.VehicleType.Ferry
-                        || m_vehicleInfo.m_vehicleType == VehicleInfo.VehicleType.Ship)))
+                || this is VehicleBoat)
             {
                 return;
             }
@@ -184,10 +181,8 @@ namespace DriveIt.Vehicles
             {
                 Vector3 angular = m_vehicleRigidBody.angularVelocity;
                 float yaw = Vector3.Dot(angular, upVec);
-                float newYaw = Mathf.Abs(yaw) < DT_STOP_YAW_SNAP
-                    ? 0.0f
-                    : yaw * (1.0f - Mathf.Clamp01(DT_STOP_YAW_DAMP * Time.fixedDeltaTime));
-                m_vehicleRigidBody.angularVelocity = angular + (newYaw - yaw) * upVec;
+                float damp = Mathf.Clamp01(DT_STOP_YAW_DAMP * Time.fixedDeltaTime) / Time.fixedDeltaTime;
+                m_vehicleRigidBody.AddTorque(-yaw * damp * upVec, ForceMode.Acceleration);
             }
         }
 
@@ -222,7 +217,7 @@ namespace DriveIt.Vehicles
         private static float FreshLongitudinalSlip(Wheel w, out float longSpeed)
         {
             longSpeed = Vector3.Dot(w.wheelContactVelocity, w.wheelGroundTangent);
-            float reference = Mathf.Max(Mathf.Abs(longSpeed), LowSpeed.SLIP_FLOOR);
+            float reference = Mathf.Max(Mathf.Abs(longSpeed), DriveCommon.LOW_SPEED_SLIP_FLOOR);
             return (w.wheelRadps * w.wheelRadius - longSpeed) / reference;
         }
 

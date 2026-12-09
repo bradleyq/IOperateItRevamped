@@ -33,7 +33,7 @@ namespace DriveIt.Vehicles
         private const float GEAR_RESP = 0.2f;
         private const float GEAR_RESP_AUTO = 0.35f;
         private const float GEAR_CONFIRM = 0.3f;
-        private const float PARK_SPEED = LowSpeed.PARK;
+        private const float PARK_SPEED = DriveCommon.LOW_SPEED_PARK;
         private const float DRAG_FACTOR = 0.25f;
         private const float DRAG_DRIVETRAIN = 0.15f;
         private const float RADIUS_WHEEL = 0.2f;
@@ -72,10 +72,10 @@ namespace DriveIt.Vehicles
         private const float ACKERMANN_MIN_WHEELBASE = 0.1f;
         // The brake static-hold constraint only engages below this contact speed (m/s). At higher speed a
         // locked wheel is handled by the sliding branch of the curve instead of being held at peak grip.
-        private const float TIRE_BRAKE_HOLD_SPEED = LowSpeed.HOLD;
+        private const float TIRE_BRAKE_HOLD_SPEED = DriveCommon.LOW_SPEED_HOLD;
         // Planar contact speed (m/s): lateral grip is fully static below LOW and blends out by HIGH.
-        private const float TIRE_STATIC_SPEED_LOW = LowSpeed.PARK;
-        private const float TIRE_STATIC_SPEED_HIGH = LowSpeed.STOP;
+        private const float TIRE_STATIC_SPEED_LOW = DriveCommon.LOW_SPEED_PARK;
+        private const float TIRE_STATIC_SPEED_HIGH = DriveCommon.LOW_SPEED_STOP;
         // How physical the combined-slip model is per TCS level. More assist keeps lateral grip during wheelspin
         // and lock (stable), less assist lets the wheel's longitudinal slip eat into cornering grip (can rotate).
         private const float TIRE_DIRECTIONAL_FULL = 0.0f;
@@ -1346,7 +1346,7 @@ namespace DriveIt.Vehicles
             float rollingImpulse = relativeSpeed / inverseRelativeMass;
 
             // Fresh slip ratio from the post-engine wheel speed (the public slip value is one tick stale).
-            float solverSpeedReference = Mathf.Max(Mathf.Abs(longSpeed), LowSpeed.SLIP_FLOOR);
+            float solverSpeedReference = Mathf.Max(Mathf.Abs(longSpeed), DriveCommon.LOW_SPEED_SLIP_FLOOR);
             float solverSlip = relativeSpeed / solverSpeedReference;
 
             // ---- Combined-slip tire curve ----

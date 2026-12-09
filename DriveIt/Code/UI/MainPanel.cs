@@ -44,6 +44,12 @@ namespace DriveIt.UI
         private void Awake()
         {
             instance = this;
+            _selectedVehicle = null;
+            _selectedColor = default;
+            _selectedSetColor = false;
+            _selectedTrailer = null;
+            _selectedTrailerColor = default;
+            _selectedTrailerSetColor = false;
             #region Main Panel
             Panel = CreateBasePanel();
 
@@ -74,7 +80,7 @@ namespace DriveIt.UI
             _respawnBtn.eventClick += RespawnBtnClickEvent;
 
             _trailerBox = UICheckBoxes.AddLabelledCheckBox(Panel, 550f, currentY + 10f, Translations.Translate(DriveCommon.TK_TRAILERBOX_TEXT), 20f, 1.0f);
-            _trailerBox.isEnabled = false;
+            _trailerBox.isEnabled = true;
             _trailerBox.playAudioEvents = true;
             _trailerBox.eventCheckChanged += TrailerBoxToggleEvent;
 
@@ -250,7 +256,6 @@ namespace DriveIt.UI
         {
             bool hasVehicle = _selectedVehicle != null;
             _spawnBtn.isEnabled = hasVehicle;
-            _trailerBox.isEnabled = hasVehicle;
             _respawnBtn.isEnabled = DriveController.instance != null && DriveController.instance.HasLastSpawn();
         }
 
@@ -262,8 +267,11 @@ namespace DriveIt.UI
                 return;
             }
 
-            _selectedVehicle = info;
-            GetSpawnColor(info, out _selectedColor, out _selectedSetColor);
+            if (info != _selectedVehicle)
+            {
+                _selectedVehicle = info;
+                GetSpawnColor(info, out _selectedColor, out _selectedSetColor);
+            }
             _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
             RefreshButtons();
         }
@@ -276,9 +284,46 @@ namespace DriveIt.UI
                 return;
             }
 
-            _selectedTrailer = info;
-            GetSpawnColor(info, out _selectedTrailerColor, out _selectedTrailerSetColor);
+            if (info != _selectedTrailer)
+            {
+                _selectedTrailer = info;
+                GetSpawnColor(info, out _selectedTrailerColor, out _selectedTrailerSetColor);
+            }
             _trailerPreviewPanel.SetTarget(info, _selectedTrailerColor, _selectedTrailerSetColor);
+        }
+
+        /// <summary>
+        /// Mirrors an in-world vehicle (and its trailer, if any) into the UI: both lists scroll to and select the
+        /// prefabs, the previews and spawn colors match the world vehicle, and the trailer box reflects whether it has one.
+        /// </summary>
+        public void SelectFromWorld(VehicleInfo info, Color color, VehicleInfo trailerInfo, Color trailerColor)
+        {
+            if (info == null)
+            {
+                return;
+            }
+
+            // Selecting a list item can fire the selection events, which reset colors to defaults.
+            // Apply the world state afterwards so it wins.
+            color.a = 0.0f; // Make sure blinking is not set.
+            _vehicleList.FindItem<uint>((uint)info.m_prefabDataIndex);
+            _selectedVehicle = info;
+            _selectedColor = color;
+            _selectedSetColor = true;
+            _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
+
+            if (trailerInfo != null)
+            {
+                trailerColor.a = 0.0f;
+                _trailerList.FindItem<uint>((uint)trailerInfo.m_prefabDataIndex);
+                _selectedTrailer = trailerInfo;
+                _selectedTrailerColor = trailerColor;
+                _selectedTrailerSetColor = true;
+                _trailerPreviewPanel.SetTarget(trailerInfo, _selectedTrailerColor, _selectedTrailerSetColor);
+            }
+            _trailerBox.isChecked = trailerInfo != null;
+
+            RefreshButtons();
         }
 
         private void UpdateTrailerPanelVisibility()

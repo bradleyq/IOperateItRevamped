@@ -8,9 +8,9 @@ namespace DriveIt.Vehicles
     {
         private const float GRIP_SLIP_SPEED_LOW = 8.0f;
         private const float GRIP_SLIP_SPEED_HIGH = 40.0f;
-        private const float SLIP_SPEED_REFERENCE_MIN = LowSpeed.SLIP_FLOOR;
+        private const float SLIP_SPEED_REFERENCE_MIN = DriveCommon.LOW_SPEED_SLIP_FLOOR;
         private const float RELAXATION_LENGTH = 0.3f;
-        private const float RELAXATION_MIN_SPEED = LowSpeed.HOLD;
+        private const float RELAXATION_MIN_SPEED = DriveCommon.LOW_SPEED_HOLD;
 
         public const float GRIP_HIGH_SLIP = 0.5f;
         public const float GRIP_OPTIM_SLIP = 0.2f;
