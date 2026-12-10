@@ -401,6 +401,8 @@ namespace DriveIt
 
             m_lightState.x = m_isLightEnabled ? LIGHT_TEXTURE_INTENSITY : 0.0f;
             m_lightState.y = m_vehicleInstance.brake > 0.0f ? LIGHT_TEXTURE_INTENSITY : (m_isLightEnabled ? LIGHT_TEXTURE_IDLE_INTENSITY : 0.0f);
+            m_lightState.z = 0.0f;
+            m_lightState.w = m_vehicleInstance.tachometer * 10.0f;
             materialBlock.SetVector(Singleton<VehicleManager>.instance.ID_LightState, m_lightState);
             if (m_vehicleColorSet)
             {
