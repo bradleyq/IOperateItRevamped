@@ -42,9 +42,31 @@ namespace DriveIt.Vehicles
         // Standstill assist
         private const float DT_STOP_ASSIST_SPEED = DriveCommon.LOW_SPEED_STOP;
         private const float DT_STOP_YAW_DAMP = 12.0f;      // 1/s
+        private const float DT_STOP_YAW_SNAP = 0.01f;      // rad/s
         private const float DT_STOP_STEER_DEADBAND = 0.05f;
+        // Coupled (jointed to a trailer) vehicles: gentler, force-based damping so the joint solver is not fought
+        private const float DT_STOP_COUPLED_YAW_DAMP = 3.0f; // 1/s
 
         private float[] m_absPressure;
+
+        // True when this body is a trailer, or is the lead of a vehicle that is jointed to a trailer.
+        // Hard rigidbody velocity/angularVelocity overrides and rotation constraints must not be used on these.
+        protected bool IsCoupled
+        {
+            get
+            {
+                if (m_isTrailer)
+                {
+                    return true;
+                }
+                if (m_vehicleRigidBody == null)
+                {
+                    return false;
+                }
+                ConfigurableJoint joint = m_vehicleRigidBody.GetComponent<ConfigurableJoint>();
+                return joint != null && joint.connectedBody != null;
+            }
+        }
 
         // Function runs immediately after PhysicsSelectGear. Feeds updated engine state back to the wheels.
         protected virtual void PhysicsFeedForwardWheelAndEngine(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
@@ -111,7 +133,7 @@ namespace DriveIt.Vehicles
                     ForceMode.Impulse);
 
                 // ---- Brakes. Service brake is ABS-modulated, handbrake is not. ----
-                float serviceTorque = m_brake * UpdateAbsPressure(i, w) * w.wheelBrakeForce * w.wheelRadius;
+                float serviceTorque = m_brake * UpdateAbsPressure(i) * w.wheelBrakeForce * w.wheelRadius;
                 float handTorque = m_handbrake * w.wheelHandbrakeForce * w.wheelRadius;
                 float requestedBrake = serviceTorque + handTorque;
 
@@ -161,6 +183,9 @@ namespace DriveIt.Vehicles
                 return;
             }
 
+            bool coupled = IsCoupled;
+            float dt = Time.fixedDeltaTime;
+
             Vector3 vel = m_vehicleRigidBody.velocity;
             Vector3 horizontal = vel - Vector3.Dot(vel, Vector3.up) * Vector3.up;
             float speed = horizontal.magnitude;
@@ -172,17 +197,40 @@ namespace DriveIt.Vehicles
             if (m_brake > DriveCommon.FLOAT_ERROR || m_handbrake > DriveCommon.FLOAT_ERROR)
             {
                 float maxDecel = ModSettings.Gravity * ModSettings.GripCoeffK;
-                float newSpeed = Mathf.Max(speed - maxDecel * Time.fixedDeltaTime, 0.0f);
-                Vector3 newHorizontal = speed > DriveCommon.FLOAT_ERROR ? horizontal * (newSpeed / speed) : Vector3.zero;
-                m_vehicleRigidBody.velocity = vel - horizontal + newHorizontal;
+                if (coupled)
+                {
+                    if (speed > DriveCommon.FLOAT_ERROR)
+                    {
+                        // Never decelerate by more than the speed that is left this tick.
+                        float decel = Mathf.Min(maxDecel, speed / dt);
+                        m_vehicleRigidBody.AddForce(-horizontal / speed * decel, ForceMode.Acceleration);
+                    }
+                }
+                else
+                {
+                    float newSpeed = Mathf.Max(speed - maxDecel * dt, 0.0f);
+                    Vector3 newHorizontal = speed > DriveCommon.FLOAT_ERROR ? horizontal * (newSpeed / speed) : Vector3.zero;
+                    m_vehicleRigidBody.velocity = vel - horizontal + newHorizontal;
+                }
             }
 
             if (Mathf.Abs(driver.m_steer) < DT_STOP_STEER_DEADBAND)
             {
                 Vector3 angular = m_vehicleRigidBody.angularVelocity;
                 float yaw = Vector3.Dot(angular, upVec);
-                float damp = Mathf.Clamp01(DT_STOP_YAW_DAMP * Time.fixedDeltaTime) / Time.fixedDeltaTime;
-                m_vehicleRigidBody.AddTorque(-yaw * damp * upVec, ForceMode.Acceleration);
+                if (coupled)
+                {
+                    // Gentle torque-based damping, no snap-to-zero (the joint feeds yaw back every tick).
+                    float damp = Mathf.Clamp01(DT_STOP_COUPLED_YAW_DAMP * dt) / dt;
+                    m_vehicleRigidBody.AddTorque(-yaw * damp * upVec, ForceMode.Acceleration);
+                }
+                else
+                {
+                    float newYaw = Mathf.Abs(yaw) < DT_STOP_YAW_SNAP
+                        ? 0.0f
+                        : yaw * (1.0f - Mathf.Clamp01(DT_STOP_YAW_DAMP * dt));
+                    m_vehicleRigidBody.angularVelocity = angular + (newYaw - yaw) * upVec;
+                }
             }
         }
 
@@ -221,7 +269,7 @@ namespace DriveIt.Vehicles
             return (w.wheelRadps * w.wheelRadius - longSpeed) / reference;
         }
 
-        private static float ComputeTcsScale(Wheel w, float driveTorque)
+        protected virtual float ComputeTcsScale(Wheel w, float driveTorque)
         {
             int level = ModSettings.TCSLevel;
             if (level == (int)DriveCommon.TRACTIONCTL_LEVEL.OFF
@@ -276,8 +324,10 @@ namespace DriveIt.Vehicles
 
         // Returns the brake pressure multiplier for the wheel (1 = full). Releases when the wheel is locking
         // beyond the target slip, re-applies gradually when it recovers.
-        private float UpdateAbsPressure(int index, Wheel w)
+        protected virtual float UpdateAbsPressure(int index)
         {
+            Wheel w = m_wheelObjects[index];
+
             if (!ModSettings.BrakingABS || m_brake <= DriveCommon.FLOAT_ERROR || !w.isOnGround)
             {
                 m_absPressure[index] = 1.0f;

@@ -13,7 +13,7 @@ namespace DriveIt
         private const int MAX_CONCURRENT_SOUNDS = 18;
         private const float MAX_VISUAL_COMPRESSION = 0.25f;
         private const float VALUE_SMOOTHING = 0.85f;
-        private const float ENGINE_PITCH = 135.0f;
+        private const float ENGINE_PITCH = 125.0f;
         private const float ENGINE_VAA_PITCH = 20.0f;
         private const float LIGHT_HEADLIGHT_INTENSITY = 3.0f;
         private const float LIGHT_HEADLIGHT_RANGE = 125.0f;
