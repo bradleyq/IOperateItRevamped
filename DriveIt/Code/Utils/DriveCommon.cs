@@ -122,6 +122,10 @@ namespace DriveIt.Utils
         public const string TK_TRAILERBOX_TEXT              = "TRAILERBOX_TEXT";
         public const string TK_ROAD_SELECT                  = "ROAD_SELECT";
         public const string TK_TERRAIN_SELECT               = "TERRAIN_SELECT";
+        public const string TK_PREVIEWCOLORBTN_TOOLTIP      = "PREVIEWCOLORBTN_TOOLTIP";
+        public const string TK_SPAWNBTN_TOOLTIP             = "SPAWNBTN_TOOLTIP";
+        public const string TK_RESPAWNBTN_TOOLTIP           = "RESPAWNBTN_TOOLTIP";
+        public const string TK_TRAILERBOX_TOOLTIP           = "TRAILERBOX_TOOLTIP";
         #endregion
 
         #region DriveIt Vehicle Specific Translation Strings
@@ -191,7 +195,10 @@ namespace DriveIt.Utils
         public const string TEX_BUTTON_HOVER            = "OptionBaseHovered";
         public const string TEX_BUTTON_DISABLE          = "OptionBaseDisabled";
 
-        public const int    TEX_ATLAS_COUNT  = 5;
+        public const string TEX_PALETTE_ICON = "Textures/PaletteIcon";
+        public const string TEX_PALETTE_ICON_FULL_PATH = "Resources/" + TEX_PALETTE_ICON + ".png";
+
+        public const int    TEX_ATLAS_COUNT  = 6;
         public const int    TEX_ATLAS_SIZE   = 1024;
 
         public const string TEX_GAUGE_CLUSTER           = "Textures/GaugeCluster";
@@ -256,6 +263,9 @@ namespace DriveIt.Utils
 
                     names[index] = TEX_BUTTON_DISABLE;
                     textures[index++] = DriveCommonRipTexture(TEX_BUTTON_DISABLE);
+
+                    names[index] = TEX_PALETTE_ICON;
+                    textures[index++] = DriveCommonLoadTexture(TEX_PALETTE_ICON);
 
                     s_driveCommonAtlas = UITextures.CreateSpriteAtlas(MOD_HARMONY_ID + "_Atlas", TEX_ATLAS_SIZE, textures, names);
                 }
@@ -347,6 +357,12 @@ namespace DriveIt.Utils
 
         public static void FormatDriveButton(UIButton button)
         {
+            FormatButton(button);
+            button.normalFgSprite = TEX_BUTTON_ICON;
+        }
+
+        public static void FormatButton(UIButton button)
+        {
             button.atlas = s_driveCommonAtlas;
             button.size = new Vector2(40f, 40f);
             button.scaleFactor = .8f;
@@ -360,6 +376,7 @@ namespace DriveIt.Utils
             button.hoveredTextColor = new Color32(255, 255, 255, 255);
             button.focusedTextColor = new Color32(255, 255, 255, 255);
             button.pressedTextColor = new Color32(30, 30, 44, 255);
+            button.playAudioEvents = true;
         }
 
         // Hack to use Algernon load texture

@@ -66,6 +66,11 @@ namespace DriveIt.UI
 
             _previewPanel = Panel.AddUIComponent<PreviewPanel>();
             _previewPanel.relativePosition = new Vector2(Margin + _vehicleList.width + Margin, currentY);
+            _previewPanel.EventColorChanged += color =>
+            {
+                _selectedColor = color;
+                _selectedSetColor = true;
+            };
 
             currentY += _vehicleList.height + Margin;
 
@@ -73,16 +78,19 @@ namespace DriveIt.UI
             _spawnBtn.isEnabled = false;
             _spawnBtn.playAudioEvents = true;
             _spawnBtn.eventClick += SpawnBtnClickEvent;
+            _spawnBtn.tooltip = Translations.Translate(DriveCommon.TK_SPAWNBTN_TOOLTIP);
 
             _respawnBtn = UIButtons.AddButton(Panel, 300f, currentY, Translations.Translate(DriveCommon.TK_RESPAWNBTN_TEXT), 200f, 40f);
             _respawnBtn.isEnabled = false;
             _respawnBtn.playAudioEvents = true;
             _respawnBtn.eventClick += RespawnBtnClickEvent;
+            _respawnBtn.tooltip = Translations.Translate(DriveCommon.TK_RESPAWNBTN_TOOLTIP);
 
             _trailerBox = UICheckBoxes.AddLabelledCheckBox(Panel, 550f, currentY + 10f, Translations.Translate(DriveCommon.TK_TRAILERBOX_TEXT), 20f, 1.0f);
             _trailerBox.isEnabled = true;
             _trailerBox.playAudioEvents = true;
             _trailerBox.eventCheckChanged += TrailerBoxToggleEvent;
+            _trailerBox.tooltip = Translations.Translate(DriveCommon.TK_TRAILERBOX_TOOLTIP);
 
             Panel.height = currentY + _spawnBtn.height + Margin;
 
@@ -114,6 +122,11 @@ namespace DriveIt.UI
 
             _trailerPreviewPanel = TrailerPanel.AddUIComponent<PreviewPanel>();
             _trailerPreviewPanel.relativePosition = new Vector2(Margin + _trailerList.width + Margin, Margin);
+            _trailerPreviewPanel.EventColorChanged += color =>
+            {
+                _selectedTrailerColor = color;
+                _selectedTrailerSetColor = true;
+            };
 
             TrailerPanel.height = Margin + ListHeight + Margin;
             TrailerPanel.eventVisibilityChanged += (component, vis) =>

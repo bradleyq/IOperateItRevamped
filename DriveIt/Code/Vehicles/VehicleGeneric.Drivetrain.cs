@@ -55,7 +55,7 @@ namespace DriveIt.Vehicles
         {
             get
             {
-                if (m_isTrailer)
+                if (IsTrailer())
                 {
                     return true;
                 }
@@ -164,7 +164,7 @@ namespace DriveIt.Vehicles
                 return;
             }
 
-            VehicleGeneric driver = (m_isTrailer && s_primaryVehicle != null) ? s_primaryVehicle : this;
+            VehicleGeneric driver = (IsTrailer() && s_primaryVehicle != null) ? s_primaryVehicle : this;
             if (driver.m_throttle > DriveCommon.FLOAT_ERROR)
             {
                 return;
@@ -237,7 +237,7 @@ namespace DriveIt.Vehicles
         // Torque at the crankshaft (before gear ratio). Includes rev limiter and engine braking.
         private float ComputeCrankTorque()
         {
-            if (m_gear == m_gearNeutral)
+            if (IsNeutral())
             {
                 return 0.0f;
             }

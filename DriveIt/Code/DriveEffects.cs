@@ -10,7 +10,7 @@ namespace DriveIt
 {
     public class DriveEffects : MonoBehaviour
     {
-        private const int MAX_CONCURRENT_SOUNDS = 18;
+        private const int MAX_CONCURRENT_SOUNDS = 24;
         private const float MAX_VISUAL_COMPRESSION = 0.25f;
         private const float VALUE_SMOOTHING = 0.85f;
         private const float ENGINE_PITCH = 125.0f;
@@ -23,6 +23,7 @@ namespace DriveIt
         private const float LIGHT_TAILLIGHT_RANGE = 15.0f;
         private const float LIGHT_TEXTURE_INTENSITY = 5.0f;
         private const float LIGHT_TEXTURE_IDLE_INTENSITY = 0.5f;
+        private const float MAX_ROTOR_SPEED = 10.0f;
         private const float UI_SIZE = 1.0f / 4.0f;
         private const float UI_OFFSET = 1.0f / 12.0f;
         private const float UI_FILL = 1.0f;
@@ -89,6 +90,7 @@ namespace DriveIt
         private bool m_isTaillightVehicle = false;
         private bool m_isVelocityAsAccelSound = false;
         private bool m_isIdleSilent = false;
+        private bool m_isRotorVehicle = false;
         private float m_spCompression;
         private float m_spMaxExtension;
         private Vector3 m_spTangent;
@@ -154,6 +156,7 @@ namespace DriveIt
             m_isTaillightVehicle = m_vehicleInstance is VehicleCar || m_vehicleInstance is VehicleBike;
             m_isVelocityAsAccelSound = m_vehicleInstance is VehicleHeli;
             m_isIdleSilent = m_vehicleInstance is VehicleTrain || m_vehicleInstance is VehicleHeli || m_vehicleInstance is VehiclePlane;
+            m_isRotorVehicle = m_vehicleInstance is VehiclePlane || m_vehicleInstance is VehicleHeli;
             m_spCompression = 0.0f;
             m_spMaxExtension = 0.0f;
             m_spTangent = Vector3.forward;
@@ -402,7 +405,14 @@ namespace DriveIt
             m_lightState.x = m_isLightEnabled ? LIGHT_TEXTURE_INTENSITY : 0.0f;
             m_lightState.y = m_vehicleInstance.brake > 0.0f ? LIGHT_TEXTURE_INTENSITY : (m_isLightEnabled ? LIGHT_TEXTURE_IDLE_INTENSITY : 0.0f);
             m_lightState.z = 0.0f;
-            m_lightState.w = m_vehicleInstance.tachometer * 10.0f;
+            if (m_isRotorVehicle)
+            {
+                m_lightState.w = m_vehicleInstance.tachometer * MAX_ROTOR_SPEED;
+            }
+            else
+            {
+                m_lightState.w = 0.0f;
+            }
             materialBlock.SetVector(Singleton<VehicleManager>.instance.ID_LightState, m_lightState);
             if (m_vehicleColorSet)
             {
@@ -975,10 +985,11 @@ namespace DriveIt
             RenderGroup.MeshData effectMeshData = m_vehicleInfo.m_vehicleAI.GetEffectMeshData();
             EffectInfo.SpawnArea area = new EffectInfo.SpawnArea(matrix, m_vehicleInfo.m_lodMeshData);
             EffectInfo.SpawnArea area2 = new EffectInfo.SpawnArea(matrix, effectMeshData, m_vehicleInfo.m_generatedInfo.m_tyres, m_vehicleInfo.m_lightPositions);
+            float dt = Singleton<SimulationManager>.instance.m_simulationTimeDelta;
 
             foreach (var regularEffect in m_regularEffects)
             {
-                regularEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                regularEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 regularEffect.PlayEffect(default, area, velocity, acceleration, 1f, listenerInfo, s_audioGroup);
             }
             if (!m_isIdleSilent || !m_vehicleInstance.IsNeutral() || m_vehicleInstance.speed > 1.0f)
@@ -1009,21 +1020,23 @@ namespace DriveIt
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && m_isTireVehicle)
                 {
                     EffectInfo.SpawnArea tireArea = new EffectInfo.SpawnArea(w.transform.localToWorldMatrix, effectMeshData);
-                    float slipSpeedFactor = Mathf.Clamp01(
-                        (w.wheelRelativeSlipVelocity - TIRE_SQUEAL_SLIP_SPEED)
-                        / (TIRE_SQUEAL_FULL_SPEED - TIRE_SQUEAL_SLIP_SPEED));
-                    DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip) * slipSpeedFactor, 0.8f + 0.4f * we.smoothSlip);
+                    float loadFactor = Mathf.Clamp01(w.wheelNormalImpulse / (w.wheelStaticLoad * Time.fixedDeltaTime));
+                    float speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - TIRE_SQUEAL_SLIP_SPEED) / (TIRE_SQUEAL_FULL_SPEED - TIRE_SQUEAL_SLIP_SPEED) * loadFactor);
+                    if (speedFactor >= MIN_INTENSITY)
+                    {
+                        DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip) * speedFactor, 0.8f + 0.4f * we.smoothSlip);
+                    }
                     
                     // Slip past the optimum grows the smoke up to the heavy-slip point, slip speed filters out
                     // crawling-speed slip so a parked car turning its wheels does not smoke.
                     float slipRange = Mathf.Max(w.wheelHighLongitudinalSlip - w.wheelOptimalLongitudinalSlip, DriveCommon.FLOAT_ERROR);
                     float slipFactor = Mathf.Clamp01((w.wheelSlip - w.wheelOptimalLongitudinalSlip) / slipRange);
-                    float speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - SLIP_SPEED_START) / (SLIP_SPEED_FULL - SLIP_SPEED_START));
-                    float intensity = slipFactor * speedFactor;
+                    speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - SLIP_SPEED_START) / (SLIP_SPEED_FULL - SLIP_SPEED_START) * loadFactor);
+                    speedFactor = slipFactor * speedFactor;
 
                     Vector3 normal = w.wheelGroundNormal;
                     Vector3 tangent = w.wheelGroundTangent;
-                    if (intensity >= MIN_INTENSITY && normal.sqrMagnitude > 0.5f && tangent.sqrMagnitude > 0.5f)
+                    if (speedFactor >= MIN_INTENSITY && normal.sqrMagnitude > 0.5f && tangent.sqrMagnitude > 0.5f)
                     {
                         Vector3 contactVelocity = w.wheelContactVelocity;
                         float longitudinalSlip = w.wheelRadps * w.wheelRadius - Vector3.Dot(contactVelocity, tangent);
@@ -1037,8 +1050,8 @@ namespace DriveIt
                             Vector3.one);
                         float sizeScale = Mathf.Clamp(w.wheelRadius, MIN_SIZE_SCALE, MAX_SIZE_SCALE);
                         Color smokeColor = SMOKE_COLOR;
-                        smokeColor.a = intensity;
-                        m_smokeEffect.EmitSmoke(matrixW, smokeVelocity, intensity, sizeScale, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo, smokeColor);
+                        smokeColor.a = speedFactor;
+                        m_smokeEffect.EmitSmoke(matrixW, smokeVelocity, speedFactor, sizeScale, dt, Singleton<RenderManager>.instance.CurrentCameraInfo, smokeColor);
                     }
 
                 }
@@ -1060,7 +1073,7 @@ namespace DriveIt
             {
                 foreach (var light in m_lightEffects)
                 {
-                    light.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    light.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
 
@@ -1068,7 +1081,7 @@ namespace DriveIt
             {
                 foreach (var specialEffect in m_specialEffects)
                 {
-                    specialEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    specialEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                     specialEffect.PlayEffect(default, area, velocity, acceleration, 1f, listenerInfo, s_audioGroup);
                 }
             }
@@ -1076,7 +1089,7 @@ namespace DriveIt
             {
                 foreach (var dustEffect in m_dustEffects)
                 {
-                    dustEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    dustEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
         }

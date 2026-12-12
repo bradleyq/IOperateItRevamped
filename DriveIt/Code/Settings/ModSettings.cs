@@ -60,7 +60,7 @@ namespace DriveIt.Settings
         public const float             CARSPRINGDAMP = 1.0f;
         public const float             CARSPRINGOFFSET = 0.0f;
         public const float             CARSPRINGSWAYBAR = 97.0f;
-        public const float             CARMASSCENTERHEIGHT = 0.2f;
+        public const float             CARMASSCENTERHEIGHT = 0.15f;
         public const float             CARMASSCENTERBIAS = 0.5f;
 
         public const float             HELIENGINEPOWER = 800f;

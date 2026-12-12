@@ -293,7 +293,7 @@ namespace DriveIt.Vehicles
                 rearEBraking = brakingForce * DriveCommon.KN_TO_N / rearCount;
             }
 
-            if (m_isTrailer)
+            if (IsTrailer())
             {
                 m_gearRatios = ENGINE_GEAR_RATIOS_T;
                 m_gearNames = ENGINE_GEAR_NAMES_T;
@@ -339,7 +339,7 @@ namespace DriveIt.Vehicles
             float massBiasLocal = massBias;
             float massCenterHeightLocal = massCenterHeight;
             float massCenterBiasLocal = massCenterBias;
-            if (m_isTrailer)
+            if (IsTrailer())
             {
                 massFactorLocal = massFactorTrailer;
                 massBiasLocal = massBiasTrailer;
@@ -567,6 +567,10 @@ namespace DriveIt.Vehicles
                 minZ = Mathf.Min(minZ, p.z);
                 maxZ = Mathf.Max(maxZ, p.z);
             }
+            if (IsTrailer())
+            {
+                maxZ = Mathf.Max(maxZ, frontLink.z);
+            }
 
             Vector3 com = m_vehicleRigidBody.centerOfMass;
             float frontFraction = (maxZ - minZ > DriveCommon.FLOAT_ERROR)
@@ -677,7 +681,7 @@ namespace DriveIt.Vehicles
 
             m_radpsTrans = engineRps;
 
-            if (m_gear == m_gearNeutral)
+            if (IsNeutral())
             {
                 engineRps = m_throttle * enginePeakRPS;
             }
@@ -741,7 +745,7 @@ namespace DriveIt.Vehicles
             {
                 int chosenGear = Mathf.Max(m_gear, m_gearNeutral + 1);
                 float currTorque = m_gearRatios[chosenGear] * GetTorque(m_radps);
-                float predTransRps = m_radps / (m_gear == m_gearNeutral ? 1.0f : m_gearRatios[m_gear]);
+                float predTransRps = m_radps / (IsNeutral() ? 1.0f : m_gearRatios[m_gear]);
 
                 for (int gear = m_gearNeutral + 1; gear < m_gearRatios.Length; gear++)
                 {
@@ -758,7 +762,7 @@ namespace DriveIt.Vehicles
                     m_lastThisGear = Time.time;
                 }
 
-                if (m_gear != chosenGear && Time.time > m_nextGearChange && ( m_gear == m_gearNeutral || Time.time > m_lastThisGear + GEAR_CONFIRM))
+                if (m_gear != chosenGear && Time.time > m_nextGearChange && ( IsNeutral() || Time.time > m_lastThisGear + GEAR_CONFIRM))
                 {
                     m_gear = chosenGear;
                     m_nextGearChange = Time.time + GEAR_RESP_AUTO;
@@ -768,7 +772,7 @@ namespace DriveIt.Vehicles
             {
                 int chosenGear = Mathf.Min(m_gear, m_gearNeutral - 1);
                 float currTorque = m_gearRatios[chosenGear] * GetTorque(m_radps);
-                float predTransRps = m_radps / (m_gear == m_gearNeutral ? -1.0f : m_gearRatios[m_gear]);
+                float predTransRps = m_radps / (IsNeutral() ? -1.0f : m_gearRatios[m_gear]);
 
                 for (int gear = m_gearNeutral - 1; gear >= 0; gear--)
                 {
@@ -785,7 +789,7 @@ namespace DriveIt.Vehicles
                     m_lastThisGear = Time.time;
                 }
 
-                if (m_gear != chosenGear && Time.time > m_nextGearChange && (m_gear == m_gearNeutral || Time.time > m_lastThisGear + GEAR_CONFIRM))
+                if (m_gear != chosenGear && Time.time > m_nextGearChange && (IsNeutral() || Time.time > m_lastThisGear + GEAR_CONFIRM))
                 {
                     m_gear = chosenGear;
                     m_nextGearChange = Time.time + GEAR_RESP_AUTO;
@@ -1044,8 +1048,8 @@ namespace DriveIt.Vehicles
             float speed = Vector3.Dot(Vector3.forward, m_vehicleRigidBody.transform.InverseTransformDirection(vehicleVel));
             int invert = Mathf.Abs(speed) < parkSpeed ? 0 : (speed > 0.0f ? 1 : -1);
 
-            if (m_isTrailer)
-            {
+            if (IsTrailer())
+            {   
                 m_brake = s_primaryVehicle.m_brake;
                 m_handbrake = s_primaryVehicle.m_handbrake;
             }
@@ -1111,7 +1115,7 @@ namespace DriveIt.Vehicles
                 m_style.fontSize = 20;
                 m_style.normal.textColor = Color.white;
 
-                GUI.Label(new Rect(100f, 100f + (m_isTrailer ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
+                GUI.Label(new Rect(100f, 100f + (IsTrailer() ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
             }
         }
 
@@ -1144,7 +1148,7 @@ namespace DriveIt.Vehicles
             PhysicsFrictionCalculation(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
 
             // calculate new engine and wheel angular velocity
-            if (!m_isTrailer)
+            if (!IsTrailer())
             {
                 PhysicsFeedbackWheelAndEngine(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
             }
@@ -1153,7 +1157,7 @@ namespace DriveIt.Vehicles
                 PhysicsFeedbackWheelAndEngineTrailer(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
             }
 
-            if (ModSettings.AutoTrans && !m_isTrailer)
+            if (ModSettings.AutoTrans && !IsTrailer())
             {
                 PhysicsSelectGear(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
             }
@@ -1317,7 +1321,7 @@ namespace DriveIt.Vehicles
             }
 
             // ---- Peak grip with load sensitivity ----
-            float currentNormalLoad = w.wheelNormalImpulse / Mathf.Max(Time.fixedDeltaTime, DriveCommon.FLOAT_ERROR);
+            float currentNormalLoad = w.wheelNormalImpulse / Time.fixedDeltaTime;
             float staticNormalLoad = Mathf.Max(w.wheelStaticLoad, DriveCommon.FLOAT_ERROR);
             float loadRatio = Mathf.Max(currentNormalLoad / staticNormalLoad, DriveCommon.FLOAT_ERROR);
             float loadScale = Mathf.Clamp(
