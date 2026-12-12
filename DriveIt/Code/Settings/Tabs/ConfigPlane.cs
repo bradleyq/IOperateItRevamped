@@ -26,7 +26,7 @@ namespace DriveIt.Settings.Tabs
             brakingForce_Slider.parent.eventVisibilityChanged += (_, isVisible) => brakingForce_Slider.value = ModSettings.PlaneBrakingForce;
             currentY += brakingForce_Slider.parent.height + SettingsPanel.Margin;
 
-            var downForce_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_DOWNFORCE_PLANE), -0.25f, 0.0f, 0.01f, -8.0f, "N2", null);
+            var downForce_Slider = SettingsPanel.CreateSlider(panel, SettingsPanel.MediumMargin, currentY, Translations.Translate(DriveCommon.TK_SETTINGS_DOWNFORCE_PLANE), -0.25f, 0.0f, 0.01f, -8.0f, "N2", "kg/m");
             downForce_Slider.eventValueChanged += (_, value) => ModSettings.PlaneDownForce = value;
             downForce_Slider.parent.eventVisibilityChanged += (_, isVisible) => downForce_Slider.value = ModSettings.PlaneDownForce;
             currentY += downForce_Slider.parent.height + SettingsPanel.Margin;
