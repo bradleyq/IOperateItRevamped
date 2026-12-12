@@ -124,7 +124,7 @@ namespace DriveIt.Vehicles
                 }
 
                 // ---- Traction control cuts the drive torque of a wheel that is spinning up ----
-                driveTorque *= ComputeTcsScale(w, driveTorque);
+                driveTorque = ComputeTcsTorque(w, driveTorque);
 
                 // ---- Chassis reaction: only drive torque reacts through the axle; brakes act on the ground contact ----
                 Vector3 wheelAxleAxis = w.transform.TransformDirection(Vector3.right).normalized;
@@ -133,7 +133,7 @@ namespace DriveIt.Vehicles
                     ForceMode.Impulse);
 
                 // ---- Brakes. Service brake is ABS-modulated, handbrake is not. ----
-                float serviceTorque = m_brake * UpdateAbsPressure(i) * w.wheelBrakeForce * w.wheelRadius;
+                float serviceTorque = ComputeAbsBrake(i) * w.wheelBrakeForce * w.wheelRadius;
                 float handTorque = m_handbrake * w.wheelHandbrakeForce * w.wheelRadius;
                 float requestedBrake = serviceTorque + handTorque;
 
@@ -269,14 +269,14 @@ namespace DriveIt.Vehicles
             return (w.wheelRadps * w.wheelRadius - longSpeed) / reference;
         }
 
-        protected virtual float ComputeTcsScale(Wheel w, float driveTorque)
+        protected virtual float ComputeTcsTorque(Wheel w, float driveTorque)
         {
             int level = ModSettings.TCSLevel;
             if (level == (int)DriveCommon.TRACTIONCTL_LEVEL.OFF
                 || !w.isOnGround
                 || Mathf.Abs(driveTorque) <= DriveCommon.FLOAT_ERROR)
             {
-                return 1.0f;
+                return driveTorque;
             }
 
             float targetMul;
@@ -302,12 +302,12 @@ namespace DriveIt.Vehicles
             float target = w.wheelOptimalLongitudinalSlip * targetMul;
             if (drivenSlip <= target)
             {
-                return 1.0f;
+                return driveTorque;
             }
 
             float range = Mathf.Max(w.wheelHighLongitudinalSlip - target, DriveCommon.FLOAT_ERROR);
             float excess = Mathf.Clamp01((drivenSlip - target) / range);
-            return Mathf.Clamp01(1.0f - maxCut * excess);
+            return driveTorque * Mathf.Clamp01(1.0f - maxCut * excess);
         }
 
         private void EnsureAbsState()
@@ -324,21 +324,21 @@ namespace DriveIt.Vehicles
 
         // Returns the brake pressure multiplier for the wheel (1 = full). Releases when the wheel is locking
         // beyond the target slip, re-applies gradually when it recovers.
-        protected virtual float UpdateAbsPressure(int index)
+        protected virtual float ComputeAbsBrake(int index)
         {
             Wheel w = m_wheelObjects[index];
 
             if (!ModSettings.BrakingABS || m_brake <= DriveCommon.FLOAT_ERROR || !w.isOnGround)
             {
                 m_absPressure[index] = 1.0f;
-                return 1.0f;
+                return m_brake;
             }
 
             float slip = FreshLongitudinalSlip(w, out float longSpeed);
             if (Mathf.Abs(longSpeed) < DT_ABS_MIN_SPEED)
             {
                 m_absPressure[index] = 1.0f;
-                return 1.0f;
+                return m_brake;
             }
 
             // Positive when the wheel is turning slower than the ground (braking slip).
@@ -359,7 +359,7 @@ namespace DriveIt.Vehicles
 
             pressure = Mathf.Clamp(pressure, DT_ABS_MIN_PRESSURE, 1.0f);
             m_absPressure[index] = pressure;
-            return pressure;
+            return m_brake * pressure;
         }
     }
 }

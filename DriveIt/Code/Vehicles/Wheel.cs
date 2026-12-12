@@ -40,8 +40,10 @@ namespace DriveIt.Vehicles
         public float wheelHighLongitudinalSlip { get => GRIP_HIGH_SLIP; }
         public float wheelOptimSlip { get => slip - GRIP_OPTIM_SLIP; }
         public float wheelHighSlip { get => slip - GRIP_HIGH_SLIP; }
-        public float wheelFrictionCoeffX { get => frictionCoeffX; }
-        public float wheelFrictionCoeffZ { get => frictionCoeffZ; }
+        public float wheelGripCoeffSX { get => gripCoeffSX; }
+        public float wheelGripCoeffSZ { get => gripCoeffSZ; }
+        public float wheelGripCoeffKX { get => gripCoeffKX; }
+        public float wheelGripCoeffKZ { get => gripCoeffKZ; }
         public float wheelCompression { get => compression; }
         public float wheelMaxExtension { get => maxExtension; }
         public Vector3 wheelOrigin { get => origin; }
@@ -76,8 +78,10 @@ namespace DriveIt.Vehicles
         private float springStiffness;
         private float springDamping;
         private float maxExtension;
-        private float frictionCoeffX;
-        private float frictionCoeffZ;
+        private float gripCoeffSX;
+        private float gripCoeffSZ;
+        private float gripCoeffKX;
+        private float gripCoeffKZ;
         private float slip;
         private float longitudinalSlip;
         private float lateralSlipAngle;
@@ -120,8 +124,10 @@ namespace DriveIt.Vehicles
             w.springStiffness = 0.0f;
             w.springDamping = 0.0f;
             w.maxExtension = 0.0f;
-            w.frictionCoeffX = ModSettings.GripCoeffK;
-            w.frictionCoeffZ = ModSettings.GripCoeffK;
+            w.gripCoeffSX = ModSettings.GripCoeffS;
+            w.gripCoeffSZ = ModSettings.GripCoeffS;
+            w.gripCoeffKX = ModSettings.GripCoeffK;
+            w.gripCoeffKZ = ModSettings.GripCoeffK;
             w.slip = 0.0f;
             w.longitudinalSlip = 0.0f;
             w.lateralSlipAngle = 0.0f;
@@ -264,10 +270,14 @@ namespace DriveIt.Vehicles
             if (!this.onGround) this.lateralSlipAngleFiltered = 0.0f;
         }
 
-        public void SetFriction(float coeffX, float coeffZ)
+        // staticX/staticZ are the peak (static) grip coefficients, slideX/slideZ the sliding
+        // (kinetic) grip coefficients. The tire solver derives per-axis slide ratios from them.
+        public void SetFriction(float staticX, float staticZ, float slideX, float slideZ)
         {
-            this.frictionCoeffX = coeffX;
-            this.frictionCoeffZ = coeffZ;
+            this.gripCoeffSX = staticX;
+            this.gripCoeffSZ = staticZ;
+            this.gripCoeffKX = slideX;
+            this.gripCoeffKZ = slideZ;
         }
 
         public void ConfigureSuspension(float mass, float stiffness, float damping)
@@ -287,9 +297,7 @@ namespace DriveIt.Vehicles
             if (applyWheelReaction)
             {
                 // Apply the equal-and-opposite angular reaction immediately so the
-                // wheel and chassis use the same contact solve step. Static brake
-                // hold impulses intentionally bypass this reaction: they represent
-                // a ground-to-chassis constraint, not a request to spin the wheel.
+                // wheel and chassis use the same contact solve step. 
                 this.radps -= impulseZ * this.radius / Mathf.Max(this.moment, DriveCommon.FLOAT_ERROR);
             }
         }

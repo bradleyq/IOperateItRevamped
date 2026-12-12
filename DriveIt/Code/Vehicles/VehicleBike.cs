@@ -205,20 +205,20 @@ namespace DriveIt.Vehicles
 
         // Traction control extras: engine braking is capped to the wheel's grip (a slipper-clutch equivalent), and
         // wheelie control cuts drive torque as the front unloads. Both are off when TCS is OFF.
-        protected override float ComputeTcsScale(Wheel w, float driveTorque)
+        protected override float ComputeTcsTorque(Wheel w, float driveTorque)
         {
-            float scale = base.ComputeTcsScale(w, driveTorque);
+            float scale = base.ComputeTcsTorque(w, driveTorque);
             
             if (ModSettings.TCSLevel == (int)DriveCommon.TRACTIONCTL_LEVEL.OFF || !w.isOnGround)
             {
-                return scale;
+                return driveTorque * scale;
             }
 
             if (driveTorque * w.wheelRadps < 0.0f && m_vehicleRigidBody.velocity.magnitude >= BRAKE_MIN_SPEED)
             {
                 scale *= Mathf.Clamp01(GripTorqueLimit(w) / Mathf.Max(Mathf.Abs(driveTorque), DriveCommon.FLOAT_ERROR));
             }
-            return scale * ComputeWheelieScale(w);
+            return driveTorque * scale * ComputeWheelieScale(w);
         }
 
         // Wheelie control. The level sets how hard it cuts.
@@ -246,9 +246,9 @@ namespace DriveIt.Vehicles
 
         // Additional brake stability. Active whenever ABS is enabled; does not touch the total brake force, only how much of
         // it a given wheel may apply right now.
-        protected override float UpdateAbsPressure(int index)
+        protected override float ComputeAbsBrake(int index)
         {
-            float pressure = base.UpdateAbsPressure(index);
+            float pressure = base.ComputeAbsBrake(index);
             
             Wheel w = wheels[index];
 

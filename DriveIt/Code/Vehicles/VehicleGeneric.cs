@@ -651,15 +651,25 @@ namespace DriveIt.Vehicles
             }
         }
 
-        // Function that runs immediately after PhysicsAdjustSuspension. Calculate any friction coefficients after the wheel normal state is complete.
+        // Function that runs immediately after PhysicsAdjustSuspension. Assigns the per-wheel grip
+        // coefficients after the wheel normal state is complete. This is the single place where grip
+        // policy lives; the tire-force solver only reads the stored coefficients.
         protected virtual void PhysicsFrictionCalculation(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
             foreach (Wheel wheel in m_wheelObjects)
             {
-                // Store peak grip here. The tire-force calculation applies the
-                // progressive post-peak sliding response and combined ellipse.
-                float surfaceScale = wheel.isOnGround && wheel.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD ? 1.0f : 0.8f;
-                wheel.SetFriction(surfaceScale * ModSettings.GripCoeffS, surfaceScale * ModSettings.GripCoeffS);
+                if (wheel.isOnGround && wheel.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD)
+                {
+                    wheel.SetFriction(
+                        ModSettings.GripCoeffS, ModSettings.GripCoeffS,
+                        ModSettings.GripCoeffK, ModSettings.GripCoeffK);
+                }
+                else
+                {
+                    wheel.SetFriction(
+                        ModSettings.GripCoeffK * 1.1f, ModSettings.GripCoeffK,
+                        ModSettings.GripCoeffK * 1.1f, ModSettings.GripCoeffK);
+                }
             }
         }
 
@@ -1128,7 +1138,7 @@ namespace DriveIt.Vehicles
 
             m_vehicleRigidBody.AddForce(Vector3.down * (ModSettings.Gravity * m_vehicleRigidBody.mass) - upVec * downForce * Mathf.Abs(Vector3.Dot(vehicleVel, forwardVec)), ForceMode.Force);
 
-            ApplyAckermannSteering();
+            ApplySteering();
 
             foreach (Wheel w in m_wheelObjects)
             {
@@ -1236,7 +1246,7 @@ namespace DriveIt.Vehicles
         /// Non-steerable wheels are reset to zero yaw.
         /// Must run BEFORE Wheel.CalcRoadState so tangent/binormal use this tick's steering.
         /// </summary>
-        private void ApplyAckermannSteering()
+        private void ApplySteering()
         {
             float steeredZ = 0.0f;
             float fixedZ = 0.0f;
@@ -1328,9 +1338,8 @@ namespace DriveIt.Vehicles
                 Mathf.Pow(loadRatio, -TIRE_LOAD_SENSITIVITY),
                 TIRE_MIN_LOAD_SCALE,
                 TIRE_MAX_LOAD_SCALE);
-            float peakLongImpulse = w.wheelNormalImpulse * w.wheelFrictionCoeffZ * loadScale;
-            float peakLatImpulse = w.wheelNormalImpulse * w.wheelFrictionCoeffX * loadScale;
-            float slideRatio = Mathf.Clamp01(ModSettings.GripCoeffK / Mathf.Max(ModSettings.GripCoeffS, DriveCommon.FLOAT_ERROR));
+            float peakLongImpulse = w.wheelNormalImpulse * w.wheelGripCoeffSZ * loadScale;
+            float peakLatImpulse = w.wheelNormalImpulse * w.wheelGripCoeffSX * loadScale;
 
             // ---- Contact kinematics ----
             float wheelSurfaceSpeed = w.wheelRadps * w.wheelRadius;
@@ -1349,26 +1358,20 @@ namespace DriveIt.Vehicles
                 + w.wheelRadius * w.wheelRadius / Mathf.Max(w.wheelMoment, DriveCommon.FLOAT_ERROR);
             float rollingImpulse = relativeSpeed / inverseRelativeMass;
 
-            // Fresh slip ratio from the post-engine wheel speed (the public slip value is one tick stale).
-            float solverSpeedReference = Mathf.Max(Mathf.Abs(longSpeed), DriveCommon.LOW_SPEED_SLIP_FLOOR);
-            float solverSlip = relativeSpeed / solverSpeedReference;
-
             // ---- Combined-slip tire curve ----
             TireModel.CombinedSlip(
-                solverSlip,
+                relativeSpeed / Mathf.Max(Mathf.Abs(longSpeed), DriveCommon.LOW_SPEED_SLIP_FLOOR),
                 w.wheelLateralSlipAngleFiltered,
                 w.wheelOptimalLongitudinalSlip,
                 TIRE_LAT_PEAK_ANGLE,
-                slideRatio,
+                w.wheelGripCoeffKZ / Mathf.Max(w.wheelGripCoeffSZ, DriveCommon.FLOAT_ERROR),
+                w.wheelGripCoeffKX / Mathf.Max(w.wheelGripCoeffSX, DriveCommon.FLOAT_ERROR),
                 TireDirectionalBlend(),
                 out float longNorm,
                 out float latNorm);
 
             // Implicit clamp: never apply more than the impulse that would zero the slip velocity.
             // That limit includes the wheel's own inertia (a free wheel only needs to spin up to ground speed).
-            // While the brake is holding the wheel locked, the brake supplies the reaction, so the ground can
-            // deliver up to the rigid stop impulse instead. Without this a locked wheel's force falls in
-            // proportion to speed (Moment/r^2 * v), which leaves heavy vehicles crawling the last mph.
             float wheelCoupledLimit = Mathf.Abs(rollingImpulse);
             float longLimit = wheelCoupledLimit;
             if (w.wheelBrakeStopPending)

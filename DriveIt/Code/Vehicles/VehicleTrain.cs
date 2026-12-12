@@ -71,10 +71,12 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsFrictionCalculation(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            base.PhysicsFrictionCalculation(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
             foreach (Wheel w in m_wheelObjects)
             {
-                w.SetFriction(w.wheelFrictionCoeffX * STAB_BOOST, w.wheelFrictionCoeffZ);
+                // Boost lateral grip. The lateral sliding coefficient is boosted with it so the
+                // derived lateral slide ratio (K/S) is unchanged.
+                w.SetFriction(w.wheelGripCoeffSX * STAB_BOOST, w.wheelGripCoeffSZ,
+                    w.wheelGripCoeffKX * STAB_BOOST, w.wheelGripCoeffKZ);
             }
         }
         protected override void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
