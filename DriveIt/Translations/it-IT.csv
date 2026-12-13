@@ -93,3 +93,6 @@
 "TRAILERBOX_TOOLTIP","Attach/detach trailer",""
 "SETTINGS_DOWNFORCE_PLANE","Lift Coefficient",""
 "SETTINGS_SPRINGOFFSET_PLANE","Ride Height",""
+"SORTBTN_PREFAB_TOOLTIP","Sort by prefab order",""
+"SORTBTN_ALPHA_TOOLTIP","Sort alphabetically",""
+"SORTBTN_AI_TOOLTIP","Sort by vehicle type",""
