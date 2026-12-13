@@ -107,7 +107,7 @@ namespace DriveIt
         private List<EffectInfo> m_specialEffects = new List<EffectInfo>();
         private Dictionary<VehicleInfo.MeshInfo, MeshRenderer> m_subMeshMap = new Dictionary<VehicleInfo.MeshInfo, MeshRenderer>();
         private SmokeEffect m_smokeEffect = null;
-        private Dictionary<EffectInfo, MultiEffectWindow> m_multiEffectWindows = new Dictionary<EffectInfo, MultiEffectWindow>();
+        private Dictionary<EffectInfo, List<MultiEffectWindow>> m_multiEffectWindows = new Dictionary<EffectInfo, List<MultiEffectWindow>>();
 
         private static GUIStyle s_speedoStyle;
         private static GUIStyle s_gearStyle;
@@ -963,19 +963,35 @@ namespace DriveIt
             }
         }
 
+        // An effect is active while ANY of its registered windows is active: a MultiEffect may
+        // reference the same sub-effect several times with different windows (e.g. a double-flash
+        // strobe authored as one light with two time windows), and the game renders it in each.
         private bool IsMultiEffectSubActive(EffectInfo effect)
         {
-            MultiEffectWindow window;
-            if (!m_multiEffectWindows.TryGetValue(effect, out window))
+            List<MultiEffectWindow> windows;
+            if (!m_multiEffectWindows.TryGetValue(effect, out windows))
             {
                 return true;
             }
-            return window.IsActive();
+            for (int i = 0; i < windows.Count; i++)
+            {
+                if (windows[i].IsActive())
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private void RegisterMultiEffectWindow(MultiEffect.SubEffect sub, MultiEffect parent)
         {
-            m_multiEffectWindows[sub.m_effect] = new MultiEffectWindow
+            List<MultiEffectWindow> windows;
+            if (!m_multiEffectWindows.TryGetValue(sub.m_effect, out windows))
+            {
+                windows = new List<MultiEffectWindow>();
+                m_multiEffectWindows[sub.m_effect] = windows;
+            }
+            windows.Add(new MultiEffectWindow
             {
                 m_startTime = sub.m_startTime,
                 m_endTime = sub.m_endTime,
@@ -983,7 +999,7 @@ namespace DriveIt
                 m_duration = parent.m_duration,
                 m_useSimulationTime = parent.m_useSimulationTime,
                 m_fixedRandom = parent.m_fixedRandom
-            };
+            });
         }
 
         private void AddEffects()
@@ -1015,15 +1031,22 @@ namespace DriveIt
                                 foreach (var sub in multiEffect.m_effects)
                                 {
                                     RegisterMultiEffectWindow(sub, multiEffect);
+                                    // The same effect instance may appear in several sub-entries
                                     if (sub.m_effect is EngineSoundEffect esEffect1)
                                     {
-                                        m_engineSoundEffects.Add(esEffect1);
+                                        if (!m_engineSoundEffects.Contains(esEffect1))
+                                        {
+                                            m_engineSoundEffects.Add(esEffect1);
+                                        }
                                     }
                                     else if (sub.m_effect is LightEffect lightEffect1)
                                     {
-                                        m_lightEffects.Add(lightEffect1);
+                                        if (!m_lightEffects.Contains(lightEffect1))
+                                        {
+                                            m_lightEffects.Add(lightEffect1);
+                                        }
                                     }
-                                    else
+                                    else if (!m_regularEffects.Contains(sub.m_effect))
                                     {
                                         m_regularEffects.Add(sub.m_effect);
                                     }
