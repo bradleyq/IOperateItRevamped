@@ -14,10 +14,14 @@ namespace DriveIt.UI
 
         public static MainPanel instance { get; private set; }
         public UIPanel Panel { get; set; }
+        public UIPanel TrailerPanel { get; private set; }
         public UIButton GetMainButton() => _mainBtn ?? UUISupport.UUIButton as UIButton;
 
         private const float Margin = 10f;
         private const float VehicleRowHeight = 40f;
+        private const float ListWidth = 400f;
+        private const float ListHeight = 350f;
+        private const float PanelWidth = 800f;
 
         private UIButton _mainBtn;
         private DriveSelectTool _positionSelect;
@@ -25,34 +29,33 @@ namespace DriveIt.UI
         private UIButton _respawnBtn;
         private UICheckBox _trailerBox;
         internal UIList _vehicleList;
+        internal UIList _trailerList;
         private PreviewPanel _previewPanel;
+        private PreviewPanel _trailerPreviewPanel;
+
+        // Current UI selections. Pushed to DriveController only when Spawn is clicked.
+        private VehicleInfo _selectedVehicle;
+        private Color _selectedColor;
+        private bool _selectedSetColor;
+        private VehicleInfo _selectedTrailer;
+        private Color _selectedTrailerColor;
+        private bool _selectedTrailerSetColor;
 
         private void Awake()
         {
             instance = this;
+            _selectedVehicle = null;
+            _selectedColor = default;
+            _selectedSetColor = false;
+            _selectedTrailer = null;
+            _selectedTrailerColor = default;
+            _selectedTrailerSetColor = false;
             #region Main Panel
-            Panel = UIView.GetAView().AddUIComponent(typeof(UIPanel)) as UIPanel;
-            Panel.autoLayout = false;
-            Panel.canFocus = true;
-            Panel.isInteractive = true;
-            Panel.atlas = UITextures.InGameAtlas;
-            Panel.backgroundSprite = "UnlockingPanel2";
-            Panel.width = 800f;
+            Panel = CreateBasePanel();
 
             var currentY = Margin;
-            _vehicleList = UIList.AddUIList<MainPanelRow>(Panel, Margin, currentY, 400f, 350f, VehicleRowHeight);
-            var vehicleInfos = new FastList<object>();
-
-            for (uint i = 0; i < PrefabCollection<VehicleInfo>.PrefabCount(); i++)
-            {
-                var vehicleInfo = PrefabCollection<VehicleInfo>.GetPrefab(i);
-
-                if (vehicleInfo != null && !vehicleInfo.name.ToLower().Contains("trailer"))
-                {
-                    vehicleInfos.Add(i);
-                }
-            }
-            _vehicleList.Data = vehicleInfos;
+            _vehicleList = UIList.AddUIList<MainPanelRow>(Panel, Margin, currentY, ListWidth, ListHeight, VehicleRowHeight);
+            _vehicleList.Data = BuildVehicleData(trailers: false);
             _vehicleList.EventSelectionChanged += (component, obj) =>
             {
                 if (Panel.isVisible && obj is uint index)
@@ -61,16 +64,13 @@ namespace DriveIt.UI
                 }
             };
 
-            Panel.eventVisibilityChanged += (component, vis) =>
-            {
-                if ((bool)vis == true && _vehicleList.SelectedIndex >= 0)
-                {
-                    UpdateListEvent((uint)_vehicleList.SelectedItem);
-                }
-            };
-
             _previewPanel = Panel.AddUIComponent<PreviewPanel>();
             _previewPanel.relativePosition = new Vector2(Margin + _vehicleList.width + Margin, currentY);
+            _previewPanel.EventColorChanged += color =>
+            {
+                _selectedColor = color;
+                _selectedSetColor = true;
+            };
 
             currentY += _vehicleList.height + Margin;
 
@@ -78,26 +78,72 @@ namespace DriveIt.UI
             _spawnBtn.isEnabled = false;
             _spawnBtn.playAudioEvents = true;
             _spawnBtn.eventClick += SpawnBtnClickEvent;
+            _spawnBtn.tooltip = Translations.Translate(DriveCommon.TK_SPAWNBTN_TOOLTIP);
 
             _respawnBtn = UIButtons.AddButton(Panel, 300f, currentY, Translations.Translate(DriveCommon.TK_RESPAWNBTN_TEXT), 200f, 40f);
             _respawnBtn.isEnabled = false;
             _respawnBtn.playAudioEvents = true;
             _respawnBtn.eventClick += RespawnBtnClickEvent;
+            _respawnBtn.tooltip = Translations.Translate(DriveCommon.TK_RESPAWNBTN_TOOLTIP);
 
             _trailerBox = UICheckBoxes.AddLabelledCheckBox(Panel, 550f, currentY + 10f, Translations.Translate(DriveCommon.TK_TRAILERBOX_TEXT), 20f, 1.0f);
-            _trailerBox.isEnabled = false;
+            _trailerBox.isEnabled = true;
             _trailerBox.playAudioEvents = true;
             _trailerBox.eventCheckChanged += TrailerBoxToggleEvent;
+            _trailerBox.tooltip = Translations.Translate(DriveCommon.TK_TRAILERBOX_TOOLTIP);
 
             Panel.height = currentY + _spawnBtn.height + Margin;
+
+            Panel.eventVisibilityChanged += (component, vis) =>
+            {
+                if ((bool)vis && _vehicleList.SelectedIndex >= 0)
+                {
+                    UpdateListEvent((uint)_vehicleList.SelectedItem);
+                }
+                RefreshButtons();
+                UpdateTrailerPanelVisibility();
+            };
+            Panel.eventPositionChanged += (component, pos) => PositionTrailerPanel();
             Panel.Hide();
+            #endregion
+
+            #region Trailer Panel
+            TrailerPanel = CreateBasePanel();
+
+            _trailerList = UIList.AddUIList<MainPanelRow>(TrailerPanel, Margin, Margin, ListWidth, ListHeight, VehicleRowHeight);
+            _trailerList.Data = BuildVehicleData(trailers: true);
+            _trailerList.EventSelectionChanged += (component, obj) =>
+            {
+                if (TrailerPanel.isVisible && obj is uint index)
+                {
+                    UpdateTrailerListEvent(index);
+                }
+            };
+
+            _trailerPreviewPanel = TrailerPanel.AddUIComponent<PreviewPanel>();
+            _trailerPreviewPanel.relativePosition = new Vector2(Margin + _trailerList.width + Margin, Margin);
+            _trailerPreviewPanel.EventColorChanged += color =>
+            {
+                _selectedTrailerColor = color;
+                _selectedTrailerSetColor = true;
+            };
+
+            TrailerPanel.height = Margin + ListHeight + Margin;
+            TrailerPanel.eventVisibilityChanged += (component, vis) =>
+            {
+                if ((bool)vis && _trailerList.SelectedIndex >= 0)
+                {
+                    UpdateTrailerListEvent((uint)_trailerList.SelectedItem);
+                }
+            };
+            TrailerPanel.Hide();
+            #endregion
 
             if (ModSupport.FoundUUI)
             {
                 UUISupport.UUIRegister();
                 return;
             }
-            #endregion
 
             #region Main Button
             float x = ModSettings.MainButtonPos.x, y = ModSettings.MainButtonPos.y;
@@ -135,15 +181,17 @@ namespace DriveIt.UI
             #endregion
         }
 
-        private void OnDestory()
+        private void OnDestroy()
         {
-            _spawnBtn.eventClick -= SpawnBtnClickEvent;
-            _respawnBtn.eventClick -= RespawnBtnClickEvent;
-            _trailerBox.eventCheckChanged -= TrailerBoxToggleEvent;
-            Destroy(Panel);
-            Destroy(GetMainButton());
-            Destroy(_positionSelect);
+            if (_spawnBtn != null) _spawnBtn.eventClick -= SpawnBtnClickEvent;
+            if (_respawnBtn != null) _respawnBtn.eventClick -= RespawnBtnClickEvent;
+            if (_trailerBox != null) _trailerBox.eventCheckChanged -= TrailerBoxToggleEvent;
+            if (Panel != null) Destroy(Panel.gameObject);
+            if (TrailerPanel != null) Destroy(TrailerPanel.gameObject);
+            if (GetMainButton() != null) Destroy(GetMainButton());
+            if (_positionSelect != null) Destroy(_positionSelect);
         }
+
         public bool OnEsc()
         {
             if (_positionSelect)
@@ -161,7 +209,7 @@ namespace DriveIt.UI
         {
             if (Panel.isVisible)
             {
-                Panel.Hide();
+                Panel.Hide(); // Trailer panel follows via the visibility event.
                 if (ModSupport.FoundUUI)
                 {
                     (GetMainButton() as ButtonBase).IsActive = false;
@@ -171,67 +219,237 @@ namespace DriveIt.UI
             return false;
         }
 
+        private static UIPanel CreateBasePanel()
+        {
+            UIPanel panel = UIView.GetAView().AddUIComponent(typeof(UIPanel)) as UIPanel;
+            panel.autoLayout = false;
+            panel.canFocus = true;
+            panel.isInteractive = true;
+            panel.atlas = UITextures.InGameAtlas;
+            panel.backgroundSprite = "UnlockingPanel2";
+            panel.width = PanelWidth;
+            return panel;
+        }
+
+        private static bool IsTrailer(VehicleInfo info)
+        {
+            return info.name.ToLower().Contains("trailer") || info.m_vehicleAI is CarTrailerAI;
+        }
+
+        private static FastList<object> BuildVehicleData(bool trailers)
+        {
+            var data = new FastList<object>();
+            for (uint i = 0; i < PrefabCollection<VehicleInfo>.PrefabCount(); i++)
+            {
+                var info = PrefabCollection<VehicleInfo>.GetPrefab(i);
+                if (info != null && IsTrailer(info) == trailers)
+                {
+                    data.Add(i);
+                }
+            }
+            return data;
+        }
+
+        private static void GetSpawnColor(VehicleInfo info, out Color color, out bool setColor)
+        {
+            if (info.name == "Forest Forwarder 01") // The Forest Forwarder has blinking alpha set for some reason
+            {
+                color = info.m_color0;
+                color.a = 0;
+                setColor = true;
+            }
+            else
+            {
+                color = default;
+                setColor = false;
+            }
+        }
+
+        private void RefreshButtons()
+        {
+            bool hasVehicle = _selectedVehicle != null;
+            _spawnBtn.isEnabled = hasVehicle;
+            _respawnBtn.isEnabled = DriveController.instance != null && DriveController.instance.HasLastSpawn();
+        }
+
         private void UpdateListEvent(uint index)
         {
-            VehicleInfo selectedVehicle = PrefabCollection<VehicleInfo>.GetPrefab(index);
-            if (selectedVehicle != null)
+            VehicleInfo info = PrefabCollection<VehicleInfo>.GetPrefab(index);
+            if (info == null)
             {
-                if (selectedVehicle.name == "Forest Forwarder 01") // The Forest Forwarder has blinking alpha set for some reason
-                {
-                    Color adjustedColor = selectedVehicle.m_color0;
-                    adjustedColor.a = 0;
-                    _previewPanel.SetTarget(selectedVehicle, adjustedColor, true);
-                    DriveController.instance.UpdateColor(adjustedColor, true);
-                }
-                else
-                {
-                    _previewPanel.SetTarget(selectedVehicle);
-                    DriveController.instance.UpdateColor(default, false);
-                }
-                DriveController.instance.UpdateVehicleInfo(selectedVehicle);
-                DriveController.instance.UpdateVehicleInfoAlt(null);
-                _spawnBtn.isEnabled = true;
+                return;
+            }
+
+            if (info != _selectedVehicle)
+            {
+                _selectedVehicle = info;
+                GetSpawnColor(info, out _selectedColor, out _selectedSetColor);
+            }
+            _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
+            RefreshButtons();
+        }
+
+        private void UpdateTrailerListEvent(uint index)
+        {
+            VehicleInfo info = PrefabCollection<VehicleInfo>.GetPrefab(index);
+            if (info == null)
+            {
+                return;
+            }
+
+            if (info != _selectedTrailer)
+            {
+                _selectedTrailer = info;
+                GetSpawnColor(info, out _selectedTrailerColor, out _selectedTrailerSetColor);
+            }
+            _trailerPreviewPanel.SetTarget(info, _selectedTrailerColor, _selectedTrailerSetColor);
+        }
+
+        /// <summary>
+        /// Mirrors an in-world vehicle (and its trailer, if any) into the UI: both lists scroll to and select the
+        /// prefabs, the previews and spawn colors match the world vehicle, and the trailer box reflects whether it has one.
+        /// </summary>
+        public void SelectFromWorld(VehicleInfo info, Color color, VehicleInfo trailerInfo, Color trailerColor)
+        {
+            if (info == null)
+            {
+                return;
+            }
+
+            // Selecting a list item can fire the selection events, which reset colors to defaults.
+            // Apply the world state afterwards so it wins.
+            color.a = 0.0f; // Make sure blinking is not set.
+            _vehicleList.FindItem<uint>((uint)info.m_prefabDataIndex);
+            _selectedVehicle = info;
+            _selectedColor = color;
+            _selectedSetColor = true;
+            _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
+
+            if (trailerInfo != null)
+            {
+                trailerColor.a = 0.0f;
+                _trailerList.FindItem<uint>((uint)trailerInfo.m_prefabDataIndex);
+                _selectedTrailer = trailerInfo;
+                _selectedTrailerColor = trailerColor;
+                _selectedTrailerSetColor = true;
+                _trailerPreviewPanel.SetTarget(trailerInfo, _selectedTrailerColor, _selectedTrailerSetColor);
+            }
+            _trailerBox.isChecked = trailerInfo != null;
+
+            RefreshButtons();
+        }
+
+        private void UpdateTrailerPanelVisibility()
+        {
+            if (TrailerPanel == null)
+            {
+                return;
+            }
+
+            if (Panel.isVisible && _trailerBox.isChecked)
+            {
+                PositionTrailerPanel();
+                TrailerPanel.Show();
+                TrailerPanel.BringToFront();
+            }
+            else
+            {
+                TrailerPanel.Hide();
             }
         }
+
+        // Docks the trailer panel below the main panel, or above it if there is no room below.
+        private void PositionTrailerPanel()
+        {
+            if (TrailerPanel == null || Panel == null)
+            {
+                return;
+            }
+
+            float screenHeight = UIView.GetAView().GetScreenResolution().y;
+            Vector3 mainPos = Panel.absolutePosition;
+            float below = mainPos.y + Panel.height;
+            float y = below + TrailerPanel.height <= screenHeight ? below : mainPos.y - TrailerPanel.height;
+            TrailerPanel.absolutePosition = new Vector3(mainPos.x, Mathf.Max(0f, y));
+        }
+
+        private void PushSelectionToController()
+        {
+            DriveController controller = DriveController.instance;
+            controller.UpdateVehicleInfo(_selectedVehicle);
+            controller.UpdateColor(_selectedColor, _selectedSetColor);
+
+            bool useTrailer = _trailerBox.isChecked && _selectedTrailer != null;
+            controller.UpdateVehicleInfoAlt(useTrailer ? _selectedTrailer : null);
+            controller.UpdateColorAlt(useTrailer ? _selectedTrailerColor : default, useTrailer && _selectedTrailerSetColor);
+        }
+
+        private void BeginPositionSelect()
+        {
+            if (_positionSelect == null)
+            {
+                if (!ToolsModifierControl.toolController.gameObject.GetComponent<DriveSelectTool>())
+                {
+                    ToolsModifierControl.toolController.gameObject.AddComponent<DriveSelectTool>();
+                }
+                _positionSelect = ToolsModifierControl.toolController.gameObject.GetComponent<DriveSelectTool>();
+                ToolsModifierControl.toolController.CurrentTool = _positionSelect;
+                ToolsModifierControl.SetTool<DriveSelectTool>();
+            }
+        }
+
         private void SpawnBtnClickEvent(UIComponent component, UIMouseEventParameter eventParam)
         {
-            if (DriveController.instance.IsVehicleInfoSet())
+            if (_selectedVehicle == null)
             {
-                if (DriveController.instance.enabled)
-                {
-                    DriveController.instance.StartDriving(Vector3.zero, Quaternion.identity);
-                }
-                else
-                {
-                    if (_positionSelect == null)
-                    {
-                        if (!ToolsModifierControl.toolController.gameObject.GetComponent<DriveSelectTool>())
-                        {
-                            ToolsModifierControl.toolController.gameObject.AddComponent<DriveSelectTool>();
-                        }
-                        _positionSelect = ToolsModifierControl.toolController.gameObject.GetComponent<DriveSelectTool>();
-                        ToolsModifierControl.toolController.CurrentTool = _positionSelect;
-                        ToolsModifierControl.SetTool<DriveSelectTool>();
-                    }
-                }
-                HideUI();
+                RefreshButtons();
+                return;
             }
-            else _spawnBtn.isEnabled = false;
+
+            PushSelectionToController();
+
+            if (DriveController.instance.enabled)
+            {
+                DriveController.instance.StartDriving(Vector3.zero, Quaternion.identity);
+            }
+            else
+            {
+                BeginPositionSelect();
+            }
+            HideUI();
         }
 
-        private void RespawnBtnClickEvent( UIComponent component, UIMouseEventParameter eventParam)
+        private void RespawnBtnClickEvent(UIComponent component, UIMouseEventParameter eventParam)
         {
+            DriveController controller = DriveController.instance;
+            if (!controller.HasLastSpawn())
+            {
+                RefreshButtons();
+                return;
+            }
 
+            if (controller.enabled)
+            {
+                // Swap the current vehicle for the last spawned one, in place.
+                controller.Respawn();
+            }
+            else
+            {
+                // Queue the last spawned vehicles, then let the user pick a location.
+                controller.LoadLastSpawn();
+                BeginPositionSelect();
+            }
+            HideUI();
         }
 
         private void TrailerBoxToggleEvent(UIComponent component, bool value)
         {
-
+            UpdateTrailerPanelVisibility();
         }
 
         public void LocaleChanged()
         {
-            OnDestory();
+            OnDestroy();
             Awake();
         }
 
@@ -289,7 +507,7 @@ namespace DriveIt.UI
                     _vehicleSprite.width = VehicleSpriteSize;
                     _vehicleSprite.relativePosition = Vector2.zero;
 
-                    // Add setam sprite.
+                    // Add steam sprite.
                     _steamSprite = AddUIComponent<UISprite>();
                     _steamSprite.width = SteamSpriteWidth;
                     _steamSprite.height = SteamSpriteHeight;

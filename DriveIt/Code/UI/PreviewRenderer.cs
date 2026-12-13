@@ -59,7 +59,7 @@ namespace DriveIt.UI
 
         public void RenderVehicle(VehicleInfo info)
         {
-            RenderVehicle(info, info.m_color0, false);
+            RenderVehicle(info, info.m_color0);
         }
 
         public void RenderVehicle(VehicleInfo info, Color color, bool useColor = true)

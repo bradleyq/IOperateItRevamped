@@ -12,7 +12,7 @@ namespace DriveIt.Vehicles
         private const float DRAG_FACTOR = 0.5f;
         private const float STAB_BOOST = 1.25f;
         private const float RIDE_HEIGHT = 1.0f;
-        private const float WATER_DAMP = 1.0f;
+        private const float WATER_DAMP = 0.2f;
 
         public override float springDamp { get => WATER_DAMP; }
         public override float springOffset { get => ModSettings.BoatSpringOffset; }
@@ -61,8 +61,35 @@ namespace DriveIt.Vehicles
         {
             foreach (Wheel w in m_wheelObjects)
             {
-                w.SetFriction(ModSettings.GripCoeffK * STAB_BOOST, ModSettings.GripCoeffK);
+                if (w.wheelGroundType == MapUtils.COLLISION_TYPE.WATER)
+                {
+                    w.SetFriction(ModSettings.GripCoeffK * STAB_BOOST, ModSettings.GripCoeffK * STAB_BOOST, ModSettings.GripCoeffK, ModSettings.GripCoeffK);
+                }
+                else
+                {
+                    // Wheel is on land (beached): no power
+                    w.SetFriction(ModSettings.GripCoeffK, ModSettings.GripCoeffK, ModSettings.GripCoeffK, ModSettings.GripCoeffK);
+                }
             }
+        }
+
+        // Boats only interact with water: drive torque is cut for any wheel that is not on water.
+        // TCS itself is disabled for boats, so this override only performs the land power cut.
+        protected override float ComputeTcsTorque(Wheel w, float driveTorque)
+        {
+            return w.wheelGroundType == MapUtils.COLLISION_TYPE.WATER ? driveTorque : DriveCommon.FLOAT_ZERO;
+        }
+
+        // ABS is disabled for boats: no brake pressure modulation.
+        protected override float ComputeAbsBrake(int index)
+        {
+            Wheel w = m_wheelObjects[index];
+
+            if (w.wheelGroundType == MapUtils.COLLISION_TYPE.WATER)
+            {
+                return m_brake;
+            }
+            return 1.0f;
         }
 
         protected override void PhysicsAdjustSuspension(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)

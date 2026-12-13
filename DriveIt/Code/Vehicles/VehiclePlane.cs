@@ -8,13 +8,13 @@ namespace DriveIt.Vehicles
 {
     public class VehiclePlane : VehicleGeneric
     {
-        private static readonly float[] ENGINE_GEAR_RATIOS = { 0.03f, 0.0f, 1.0f };
+        private static readonly float[] ENGINE_GEAR_RATIOS = { 0.05f, 0.0f, 1.0f };
         private static readonly string[] ENGINE_GEAR_NAMES = { "R", "N", "F" };
         private const int ENGINE_GEAR_NEUTRAL = 1;
         private const float ENGINE_PEAK_RPS = 300.0f;
         private const float ENGINE_OVER_RPS = 315.0f;
-        private const float ENGINE_IDLE_RPS = 25.0f;
-        private const float ENGINE_RPS_BIAS = 23.0f;
+        private const float ENGINE_IDLE_RPS = 10.0f;
+        private const float ENGINE_RPS_BIAS = 8.0f;
         private const float ENGINE_INERTIA = 0.8f;
         private const float PITCH_RESP = 1.5f;
         private const float PITCH_REST = 1.5f;
@@ -50,6 +50,20 @@ namespace DriveIt.Vehicles
         private float m_flying = 0.0f;
         private bool m_constrained = false;
         private bool m_camSet = false;
+
+        public override void ConfigureExtras(bool bExtras)
+        {
+            base.ConfigureExtras(bExtras);
+
+            if (bExtras)
+            {
+                m_vehicleFlags |= Vehicle.Flags.Flying;
+            }
+            else
+            {
+                m_vehicleFlags &= ~Vehicle.Flags.Flying;
+            }
+        }
 
         public override float springDamp { get => ModSettings.PlaneSpringDamp; }
         public override float springOffset { get => SPRING_OFFSET; }
@@ -136,15 +150,6 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            if (m_effects.IsExtrasEnabled())
-            {
-                m_vehicleFlags |= Vehicle.Flags.Flying;
-            }
-            else
-            {
-                m_vehicleFlags &= ~Vehicle.Flags.Flying;
-            }
-
             bool slipping = false;
 
             if (m_constrained)
@@ -157,7 +162,7 @@ namespace DriveIt.Vehicles
                 slipping |= w.wheelHighSlip > 0.0f;
             }
 
-            if (vehicleVel.magnitude < 3.0f && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
+            if (vehicleVel.magnitude < DriveCommon.LOW_SPEED_STOP && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
             {
                 Vector3 sideVec = Vector3.Cross(forwardVec, upVec).normalized;
                 m_vehicleRigidBody.velocity = m_vehicleRigidBody.velocity - Vector3.Dot(m_vehicleRigidBody.velocity, sideVec) * sideVec;
@@ -242,22 +247,9 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsFeedForwardWheelAndEngine(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            foreach (Wheel w in m_wheelObjects)
-            {
-                float wheelTorque = 0.0f;
-
-                // braking ABS
-                float totalBrake = (w.wheelSlip < Wheel.GRIP_OPTIM_SLIP * 0.75f || !ModSettings.BrakingABS || !w.isOnGround) ? m_brake : 0.0f;
-
-                wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(totalBrake * w.wheelBrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
-
-                // braking Handbrake
-                float handBrake = m_handbrake;
-
-                wheelTorque -= Mathf.Sign(w.wheelRadps) * Mathf.Min(handBrake * w.wheelHandbrakeForce * w.wheelRadius, Mathf.Abs(wheelTorque + w.wheelRadps * w.wheelMoment / Time.fixedDeltaTime));
-
-                w.AddVelocity(wheelTorque * Time.fixedDeltaTime / w.wheelMoment);
-            }
+            // Wheel brakes, ABS, brake-stop flag and standstill assist. Planes have no wheel drive torque,
+            // so the shared drivetrain path only handles braking for them.
+            base.PhysicsFeedForwardWheelAndEngine(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
 
             Vector3 sideVec = Vector3.Cross(upVec, forwardVec).normalized;
             float densitySeaLevel = AIR_DENSITY_SEA * (ModSettings.Gravity / GRAVITY_STD);
@@ -367,7 +359,7 @@ namespace DriveIt.Vehicles
                 m_style.fontSize = 20;
                 m_style.normal.textColor = Color.white;
 
-                GUI.Label(new Rect(100f, 100f + (m_isTrailer ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
+                GUI.Label(new Rect(100f, 100f + (IsTrailer() ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
             }
         }
     }

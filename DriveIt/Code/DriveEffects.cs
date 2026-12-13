@@ -1,5 +1,6 @@
 ﻿using AlgernonCommons;
 using ColossalFramework;
+using ColossalFramework.Math;
 using DriveIt.Settings;
 using DriveIt.Utils;
 using DriveIt.Vehicles;
@@ -10,10 +11,10 @@ namespace DriveIt
 {
     public class DriveEffects : MonoBehaviour
     {
-        private const int MAX_CONCURRENT_SOUNDS = 18;
+        private const int MAX_CONCURRENT_SOUNDS = 24;
         private const float MAX_VISUAL_COMPRESSION = 0.25f;
         private const float VALUE_SMOOTHING = 0.85f;
-        private const float ENGINE_PITCH = 135.0f;
+        private const float ENGINE_PITCH = 125.0f;
         private const float ENGINE_VAA_PITCH = 20.0f;
         private const float LIGHT_HEADLIGHT_INTENSITY = 3.0f;
         private const float LIGHT_HEADLIGHT_RANGE = 125.0f;
@@ -23,13 +24,35 @@ namespace DriveIt
         private const float LIGHT_TAILLIGHT_RANGE = 15.0f;
         private const float LIGHT_TEXTURE_INTENSITY = 5.0f;
         private const float LIGHT_TEXTURE_IDLE_INTENSITY = 0.5f;
+        private const float MAX_ROTOR_SPEED = 10.0f;
         private const float UI_SIZE = 1.0f / 4.0f;
         private const float UI_OFFSET = 1.0f / 12.0f;
         private const float UI_FILL = 1.0f;
         private const int TIRE_TRAIL_POOL = 64;
         private const float TIRE_TRAIL_END_DELAY = 0.1f;
+        // Contact-patch relative speed thresholds, in m/s.
+        private const float TIRE_SQUEAL_SLIP_SPEED = 2.0f;
+        private const float TIRE_SQUEAL_FULL_SPEED = 6.0f;
+        private const float TIRE_MARK_SLIP_SPEED = 4.0f;
+        // Contact-patch slip speed (m/s) at which smoke starts and reaches full density.
+        private const float SLIP_SPEED_START = 6.0f;
+        private const float SLIP_SPEED_FULL = 15.0f;
+        // Below this combined intensity a wheel emits nothing.
+        private const float MIN_INTENSITY = 0.02f;
+        // Lift of the spawn point off the road surface (m), so particles do not start inside the road mesh.
+        private const float CONTACT_LIFT = 0.05f;
+        // Fraction of the contact patch's ground velocity the smoke inherits.
+        private const float VELOCITY_CARRY = 0.5f;
+        // Smoke is thrown along the slip direction: backwards under wheelspin, forwards under lockup.
+        private const float SLIP_THROW = 0.0f;
+        private const float MAX_THROW = 1.0f;
+        // Wheel radius (m) that gets a 1.0 size scale, and the scale range for small and large wheels.
+        private const float MIN_SIZE_SCALE = 0.1f;
+        private const float MAX_SIZE_SCALE = 5.0f;
+
         private static readonly Color UI_BG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
         private static readonly Color UI_FG_COLOR = new Color(1.0f, 1.0f, 1.0f, 0.5f);
+        private static readonly Color SMOKE_COLOR = new Color(0.8f, 0.8f, 0.85f, 0.85f);
 
         private struct NetInfoBackup
         {
@@ -68,7 +91,9 @@ namespace DriveIt
         private bool m_isTaillightVehicle = false;
         private bool m_isVelocityAsAccelSound = false;
         private bool m_isIdleSilent = false;
+        private bool m_isRotorVehicle = false;
         private float m_spCompression;
+        private float m_spMaxExtension;
         private Vector3 m_spTangent;
         private Vector3 m_spBinormal;
         private Vector3 m_spNormal;
@@ -81,6 +106,8 @@ namespace DriveIt
         private List<EffectInfo> m_dustEffects = new List<EffectInfo>();
         private List<EffectInfo> m_specialEffects = new List<EffectInfo>();
         private Dictionary<VehicleInfo.MeshInfo, MeshRenderer> m_subMeshMap = new Dictionary<VehicleInfo.MeshInfo, MeshRenderer>();
+        private SmokeEffect m_smokeEffect = null;
+        private Dictionary<EffectInfo, MultiEffectWindow> m_multiEffectWindows = new Dictionary<EffectInfo, MultiEffectWindow>();
 
         private static GUIStyle s_speedoStyle;
         private static GUIStyle s_gearStyle;
@@ -107,11 +134,6 @@ namespace DriveIt
             }
         }
 
-        public bool IsExtrasEnabled()
-        {
-            return m_isExtrasEnabled && m_specialEffects.Count == 0;
-        }
-
         public void Initialize(VehicleGeneric vehicle)
         {
             m_vehicleInstance = vehicle;
@@ -130,7 +152,9 @@ namespace DriveIt
             m_isTaillightVehicle = m_vehicleInstance is VehicleCar || m_vehicleInstance is VehicleBike;
             m_isVelocityAsAccelSound = m_vehicleInstance is VehicleHeli;
             m_isIdleSilent = m_vehicleInstance is VehicleTrain || m_vehicleInstance is VehicleHeli || m_vehicleInstance is VehiclePlane;
+            m_isRotorVehicle = m_vehicleInstance is VehiclePlane || m_vehicleInstance is VehicleHeli;
             m_spCompression = 0.0f;
+            m_spMaxExtension = 0.0f;
             m_spTangent = Vector3.forward;
             m_spBinormal = Vector3.right;
             m_spNormal = Vector3.up;
@@ -251,6 +275,7 @@ namespace DriveIt
             m_isLightEnabled = false;
             m_isDusty = false;
             m_spCompression = 0.0f;
+            m_spMaxExtension = 0.0f;
             m_spTangent = Vector3.forward;
             m_spBinormal = Vector3.right;
             m_spNormal = Vector3.up;
@@ -375,6 +400,15 @@ namespace DriveIt
 
             m_lightState.x = m_isLightEnabled ? LIGHT_TEXTURE_INTENSITY : 0.0f;
             m_lightState.y = m_vehicleInstance.brake > 0.0f ? LIGHT_TEXTURE_INTENSITY : (m_isLightEnabled ? LIGHT_TEXTURE_IDLE_INTENSITY : 0.0f);
+            m_lightState.z = 0.0f;
+            if (m_isRotorVehicle)
+            {
+                m_lightState.w = m_vehicleInstance.tachometer * MAX_ROTOR_SPEED;
+            }
+            else
+            {
+                m_lightState.w = 0.0f;
+            }
             materialBlock.SetVector(Singleton<VehicleManager>.instance.ID_LightState, m_lightState);
             if (m_vehicleColorSet)
             {
@@ -396,7 +430,7 @@ namespace DriveIt
             }
 
             materialBlock.SetMatrix(Singleton<VehicleManager>.instance.ID_TyreMatrix, 
-                Matrix4x4.TRS(Mathf.Clamp(m_spCompression + m_vehicleInstance.springOffset, Mathf.Min(m_vehicleInstance.springOffset, MAX_VISUAL_COMPRESSION), MAX_VISUAL_COMPRESSION) * Vector3.up, 
+                Matrix4x4.TRS(Mathf.Clamp(m_spCompression + m_vehicleInstance.springOffset, m_vehicleInstance.springOffset - m_spMaxExtension, MAX_VISUAL_COMPRESSION) * Vector3.up,
                               Quaternion.LookRotation(m_spTangent, m_spNormal), 
                               Vector3.one));
 
@@ -467,6 +501,7 @@ namespace DriveIt
         private void UpdateWheelEffects()
         {
             int dustyCount = 0;
+            float maxExtensionSum = 0.0f;
             Vector3 frontSum = Vector3.zero;
             Vector3 rearSum = Vector3.zero;
             Vector3 rightSum = Vector3.zero;
@@ -476,13 +511,16 @@ namespace DriveIt
             {
                 Wheel w = m_vehicleInstance.wheels[i];
                 WheelExtraValues we = m_extraValues[i];
+                maxExtensionSum += w.wheelMaxExtension;
 
                 if (m_isTireVehicle)
                 {
                     TrailRenderer trail = m_usedTireTrails[i];
                     bool trailFound = trail;
 
-                    if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && w.wheelHighSlip > 0.0f)
+                    if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD
+                        && w.wheelHighSlip > 0.0f
+                        && w.wheelRelativeSlipVelocity >= TIRE_MARK_SLIP_SPEED)
                     {
                         we.trailStopTime = Time.time + TIRE_TRAIL_END_DELAY;
                     }
@@ -542,6 +580,7 @@ namespace DriveIt
             m_spBinormal = Vector3.right;
             m_spTangent = Vector3.forward;
             m_spCompression = ((frontSum + rearSum) / m_vehicleInstance.wheelCount).y;
+            m_spMaxExtension = maxExtensionSum / m_vehicleInstance.wheelCount;
 
             if (!m_vehicleInstance.inlineWheels)
             {
@@ -878,8 +917,78 @@ namespace DriveIt
                 m_isExtrasEnabled = !m_isExtrasEnabled;
         }
 
+        // Timing window of a sub-effect of a MultiEffect that AddEffects() decomposed into the
+        // flat effect lists. Otherwise, animation data is lost during decomposition.
+        private class MultiEffectWindow
+        {
+            public float m_startTime;
+            public float m_endTime;
+            public float m_probability;
+            public float m_duration;
+            public bool m_useSimulationTime;
+            public bool m_fixedRandom;
+
+            public bool IsActive()
+            {
+                // Mirrors MultiEffect.RenderEffect: a zero duration leaves the cycle position at 0,
+                // and the start/end window is still checked against it.
+                float num = 0.0f;
+                if (m_duration != 0.0f)
+                {
+                    float time = m_useSimulationTime ? Singleton<SimulationManager>.instance.m_simulationTimer : Time.time;
+                    float f = time / m_duration;
+                    num = (f - Mathf.Floor(f)) * m_duration;
+                }
+                if (num < m_startTime || num > m_endTime)
+                {
+                    return false;
+                }
+                if (m_probability < 1.0f)
+                {
+                    if (m_fixedRandom)
+                    {
+                        // Mirrors MultiEffect.RenderEffect, which seeds Randomizer(id.Index >> 1).
+                        // DriveIt renders effects with an empty InstanceID, so index 0 is used.
+                        if (new Randomizer(0).Int32(1000U) * (1.0 / 1000.0) > m_probability)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (UnityEngine.Random.value > m_probability)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        private bool IsMultiEffectSubActive(EffectInfo effect)
+        {
+            MultiEffectWindow window;
+            if (!m_multiEffectWindows.TryGetValue(effect, out window))
+            {
+                return true;
+            }
+            return window.IsActive();
+        }
+
+        private void RegisterMultiEffectWindow(MultiEffect.SubEffect sub, MultiEffect parent)
+        {
+            m_multiEffectWindows[sub.m_effect] = new MultiEffectWindow
+            {
+                m_startTime = sub.m_startTime,
+                m_endTime = sub.m_endTime,
+                m_probability = sub.m_probability,
+                m_duration = parent.m_duration,
+                m_useSimulationTime = parent.m_useSimulationTime,
+                m_fixedRandom = parent.m_fixedRandom
+            };
+        }
+
         private void AddEffects()
         {
+            m_multiEffectWindows.Clear();
             if (m_vehicleInfo.m_effects != null)
             {
                 foreach (var effect in m_vehicleInfo.m_effects)
@@ -905,6 +1014,7 @@ namespace DriveIt
                             {
                                 foreach (var sub in multiEffect.m_effects)
                                 {
+                                    RegisterMultiEffectWindow(sub, multiEffect);
                                     if (sub.m_effect is EngineSoundEffect esEffect1)
                                     {
                                         m_engineSoundEffects.Add(esEffect1);
@@ -927,6 +1037,8 @@ namespace DriveIt
                     }
                 }
             }
+
+            m_smokeEffect = SmokeEffect.CreateSmokeEffect();
         }
         private void PlayEffects()
         {
@@ -940,16 +1052,27 @@ namespace DriveIt
             RenderGroup.MeshData effectMeshData = m_vehicleInfo.m_vehicleAI.GetEffectMeshData();
             EffectInfo.SpawnArea area = new EffectInfo.SpawnArea(matrix, m_vehicleInfo.m_lodMeshData);
             EffectInfo.SpawnArea area2 = new EffectInfo.SpawnArea(matrix, effectMeshData, m_vehicleInfo.m_generatedInfo.m_tyres, m_vehicleInfo.m_lightPositions);
+            float dt = Singleton<SimulationManager>.instance.m_simulationTimeDelta;
 
             foreach (var regularEffect in m_regularEffects)
             {
-                regularEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                if (!IsMultiEffectSubActive(regularEffect))
+                {
+                    continue;
+                }
+                // Vanilla vehicles render effects with timeOffset -1f (Vehicle.Render), which skips the
+                // m_intensityCurve evaluation; keep that so effects look exactly like vanilla traffic.
+                regularEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 regularEffect.PlayEffect(default, area, velocity, acceleration, 1f, listenerInfo, s_audioGroup);
             }
             if (!m_isIdleSilent || !m_vehicleInstance.IsNeutral() || m_vehicleInstance.speed > 1.0f)
             {
                 foreach (var engineEffect in m_engineSoundEffects)
                 {
+                    if (!IsMultiEffectSubActive(engineEffect))
+                    {
+                        continue;
+                    }
                     float vel = ENGINE_PITCH * m_vehicleInstance.tachometer;
                     float accel = 0.0f;
                     if (m_isVelocityAsAccelSound)
@@ -974,7 +1097,40 @@ namespace DriveIt
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && m_isTireVehicle)
                 {
                     EffectInfo.SpawnArea tireArea = new EffectInfo.SpawnArea(w.transform.localToWorldMatrix, effectMeshData);
-                    DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip), 0.8f + 0.4f * we.smoothSlip);
+                    float loadFactor = Mathf.Clamp01(w.wheelNormalImpulse / (w.wheelStaticLoad * Time.fixedDeltaTime));
+                    float speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - TIRE_SQUEAL_SLIP_SPEED) / (TIRE_SQUEAL_FULL_SPEED - TIRE_SQUEAL_SLIP_SPEED) * loadFactor);
+                    if (speedFactor >= MIN_INTENSITY)
+                    {
+                        DriveCommon.s_driveSoundTireSqueal.PlaySound(default, listenerInfo, s_audioGroup, w.wheelContactPoint, w.wheelContactVelocity, DriveCommon.SND_RANGE, 1.5f * Mathf.Clamp01(we.smoothOptimSlip) * speedFactor, 0.8f + 0.4f * we.smoothSlip);
+                    }
+                    
+                    // Slip past the optimum grows the smoke up to the heavy-slip point, slip speed filters out
+                    // crawling-speed slip so a parked car turning its wheels does not smoke.
+                    float slipRange = Mathf.Max(w.wheelHighLongitudinalSlip - w.wheelOptimalLongitudinalSlip, DriveCommon.FLOAT_ERROR);
+                    float slipFactor = Mathf.Clamp01((w.wheelSlip - w.wheelOptimalLongitudinalSlip) / slipRange);
+                    speedFactor = Mathf.Clamp01((w.wheelRelativeSlipVelocity - SLIP_SPEED_START) / (SLIP_SPEED_FULL - SLIP_SPEED_START) * loadFactor);
+                    speedFactor = slipFactor * speedFactor;
+
+                    Vector3 normal = w.wheelGroundNormal;
+                    Vector3 tangent = w.wheelGroundTangent;
+                    if (speedFactor >= MIN_INTENSITY && normal.sqrMagnitude > 0.5f && tangent.sqrMagnitude > 0.5f)
+                    {
+                        Vector3 contactVelocity = w.wheelContactVelocity;
+                        float longitudinalSlip = w.wheelRadps * w.wheelRadius - Vector3.Dot(contactVelocity, tangent);
+                        Vector3 smokeVelocity = contactVelocity * VELOCITY_CARRY
+                            - tangent * Mathf.Clamp(longitudinalSlip * SLIP_THROW, -MAX_THROW, MAX_THROW);
+
+                        // Plume points along the ground normal (matrix local +Z).
+                        Matrix4x4 matrixW = Matrix4x4.TRS(
+                            w.wheelContactPoint + normal * CONTACT_LIFT,
+                            Quaternion.LookRotation(normal, tangent),
+                            Vector3.one);
+                        float sizeScale = Mathf.Clamp(w.wheelRadius, MIN_SIZE_SCALE, MAX_SIZE_SCALE);
+                        Color smokeColor = SMOKE_COLOR;
+                        smokeColor.a = speedFactor;
+                        m_smokeEffect.EmitSmoke(matrixW, smokeVelocity, speedFactor, sizeScale, dt, Singleton<RenderManager>.instance.CurrentCameraInfo, smokeColor);
+                    }
+
                 }
                 if (w.isOnGround && w.wheelGroundType == MapUtils.COLLISION_TYPE.ROAD && Mathf.Abs(w.wheelRadps) > 10.0f)
                 {
@@ -994,7 +1150,15 @@ namespace DriveIt
             {
                 foreach (var light in m_lightEffects)
                 {
-                    light.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    if (!IsMultiEffectSubActive(light))
+                    {
+                        continue;
+                    }
+                    // Vanilla vehicles render lights with timeOffset -1f (Vehicle.Render), which skips the
+                    // m_intensityCurve evaluation in LightEffect.RenderEffect. Feeding an animated timeOffset
+                    // here would multiply the blink pattern by that curve and change the strobe rhythm, so
+                    // lights stay unanimated exactly like the game's own traffic.
+                    light.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
 
@@ -1002,7 +1166,7 @@ namespace DriveIt
             {
                 foreach (var specialEffect in m_specialEffects)
                 {
-                    specialEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    specialEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                     specialEffect.PlayEffect(default, area, velocity, acceleration, 1f, listenerInfo, s_audioGroup);
                 }
             }
@@ -1010,9 +1174,10 @@ namespace DriveIt
             {
                 foreach (var dustEffect in m_dustEffects)
                 {
-                    dustEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, Singleton<SimulationManager>.instance.m_simulationTimeDelta, Singleton<RenderManager>.instance.CurrentCameraInfo);
+                    dustEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
+            m_vehicleInstance.ConfigureExtras(m_isExtrasEnabled);
         }
 
         private void RemoveEffects()
@@ -1022,6 +1187,8 @@ namespace DriveIt
             m_regularEffects.Clear();
             m_dustEffects.Clear();
             m_specialEffects.Clear();
+            m_multiEffectWindows.Clear();
+            SmokeEffect.DestroySmokeEffect(m_smokeEffect);
         }
     }
 }

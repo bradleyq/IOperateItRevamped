@@ -36,6 +36,7 @@ namespace DriveIt.Vehicles
         private const float MASS_BIAS = 1750.0f;
         private const float CUSTOM_LOOK_RESET = 10.0f;
         private const float BRAKING_FORCE = 500.0f;
+        private const float MASS_FACTOR_TRAILER_HELI = 20.0f;
 
         private static bool s_first_create = true;
         private static float s_engine_inertia;
@@ -52,6 +53,22 @@ namespace DriveIt.Vehicles
         private float m_flying = 0.0f;
         private bool m_constrained = false;
         private bool m_camSet = false;
+
+        public override void ConfigureExtras(bool bExtras)
+        {
+            base.ConfigureExtras(bExtras);
+
+            if (bExtras)
+            {
+                m_vehicleFlags |= Vehicle.Flags.Flying | Vehicle.Flags.TakingOff;
+                m_vehicleFlags &= ~Vehicle.Flags.Landing;
+            }
+            else
+            {
+                m_vehicleFlags |= Vehicle.Flags.Landing;
+                m_vehicleFlags &= ~(Vehicle.Flags.Flying | Vehicle.Flags.TakingOff);
+            }
+        }
 
         public override float springDamp { get => ModSettings.HeliSpringDamp; }
         public override float springOffset { get => ModSettings.HeliSpringOffset; }
@@ -74,6 +91,7 @@ namespace DriveIt.Vehicles
         protected override float engineIdleRPS { get => ENGINE_IDLE_RPS; }
         protected override float massFactor { get => MASS_FACTOR; }
         protected override float massBias { get => MASS_BIAS; }
+        protected override float massFactorTrailer { get => MASS_FACTOR_TRAILER_HELI; }
         protected virtual float engineRPSBias { get => ENGINE_RPS_BIAS; }
         protected override ConfigurableJoint ConfigureJointInternal()
         {
@@ -152,15 +170,6 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            if (m_effects.IsExtrasEnabled())
-            {
-                m_vehicleFlags |= Vehicle.Flags.Flying;
-            }
-            else
-            {
-                m_vehicleFlags &= ~Vehicle.Flags.Flying;
-            }
-
             bool slipping = false;
 
             if (m_constrained)
@@ -173,7 +182,7 @@ namespace DriveIt.Vehicles
                 slipping |= w.wheelHighSlip > 0.0f;
             }
 
-            if (vehicleVel.magnitude < 1.0f && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
+            if (vehicleVel.magnitude < DriveCommon.LOW_SPEED_STOP && m_throttle == 0.0f && m_brake > 0.0f && !slipping)
             {
                 Vector3 sideVec = Vector3.Cross(forwardVec, upVec).normalized;
                 m_vehicleRigidBody.velocity = m_vehicleRigidBody.velocity - Vector3.Dot(m_vehicleRigidBody.velocity, sideVec) * sideVec;
@@ -369,7 +378,7 @@ namespace DriveIt.Vehicles
                 m_style.fontSize = 20;
                 m_style.normal.textColor = Color.white;
 
-                GUI.Label(new Rect(100f, 100f + (m_isTrailer ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
+                GUI.Label(new Rect(100f, 100f + (IsTrailer() ? 350f : 0f), 700f, 350f), debugString.ToString(), m_style);
             }
         }
     }
