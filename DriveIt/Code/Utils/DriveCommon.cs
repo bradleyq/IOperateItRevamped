@@ -126,6 +126,9 @@ namespace DriveIt.Utils
         public const string TK_SPAWNBTN_TOOLTIP             = "SPAWNBTN_TOOLTIP";
         public const string TK_RESPAWNBTN_TOOLTIP           = "RESPAWNBTN_TOOLTIP";
         public const string TK_TRAILERBOX_TOOLTIP           = "TRAILERBOX_TOOLTIP";
+        public const string TK_SORTBTN_PREFAB_TOOLTIP       = "SORTBTN_PREFAB_TOOLTIP";
+        public const string TK_SORTBTN_ALPHA_TOOLTIP        = "SORTBTN_ALPHA_TOOLTIP";
+        public const string TK_SORTBTN_AI_TOOLTIP           = "SORTBTN_AI_TOOLTIP";
         #endregion
 
         #region DriveIt Vehicle Specific Translation Strings
@@ -198,7 +201,12 @@ namespace DriveIt.Utils
         public const string TEX_PALETTE_ICON = "Textures/PaletteIcon";
         public const string TEX_PALETTE_ICON_FULL_PATH = "Resources/" + TEX_PALETTE_ICON + ".png";
 
-        public const int    TEX_ATLAS_COUNT  = 6;
+        // Placeholder sort icons (replace with real artwork later).
+        public const string TEX_SORT_ICON_PREFAB = "Textures/SortIconPrefab";
+        public const string TEX_SORT_ICON_ALPHA = "Textures/SortIconAlpha";
+        public const string TEX_SORT_ICON_AI = "Textures/SortIconAI";
+
+        public const int    TEX_ATLAS_COUNT  = 9;
         public const int    TEX_ATLAS_SIZE   = 1024;
 
         public const string TEX_GAUGE_CLUSTER           = "Textures/GaugeCluster";
@@ -266,6 +274,15 @@ namespace DriveIt.Utils
 
                     names[index] = TEX_PALETTE_ICON;
                     textures[index++] = DriveCommonLoadTexture(TEX_PALETTE_ICON);
+
+                    names[index] = TEX_SORT_ICON_PREFAB;
+                    textures[index++] = DriveCommonLoadTexture(TEX_SORT_ICON_PREFAB);
+
+                    names[index] = TEX_SORT_ICON_ALPHA;
+                    textures[index++] = DriveCommonLoadTexture(TEX_SORT_ICON_ALPHA);
+
+                    names[index] = TEX_SORT_ICON_AI;
+                    textures[index++] = DriveCommonLoadTexture(TEX_SORT_ICON_AI);
 
                     s_driveCommonAtlas = UITextures.CreateSpriteAtlas(MOD_HARMONY_ID + "_Atlas", TEX_ATLAS_SIZE, textures, names);
                 }

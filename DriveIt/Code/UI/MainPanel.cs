@@ -4,6 +4,8 @@ using AlgernonCommons.Utils;
 using ColossalFramework.UI;
 using DriveIt.Utils;
 using DriveIt.Settings;
+using System;
+using System.Collections.Generic;
 using UnifiedUI.GUI;
 using UnityEngine;
 
@@ -33,6 +35,12 @@ namespace DriveIt.UI
         private PreviewPanel _previewPanel;
         private PreviewPanel _trailerPreviewPanel;
 
+        // Sort mode for the selection lists (shared by the vehicle and trailer lists).
+        private VehicleSortMode _sortMode = VehicleSortMode.PrefabOrder;
+        private UIButton _sortBtnPrefab;
+        private UIButton _sortBtnAlpha;
+        private UIButton _sortBtnAI;
+
         // Current UI selections. Pushed to DriveController only when Spawn is clicked.
         private VehicleInfo _selectedVehicle;
         private Color _selectedColor;
@@ -54,8 +62,17 @@ namespace DriveIt.UI
             Panel = CreateBasePanel();
 
             var currentY = Margin;
+
+            // Sort buttons; the sort mode is shared by the vehicle and trailer lists.
+            _sortBtnPrefab = AddSortButton(Panel, Margin, currentY, DriveCommon.TEX_SORT_ICON_PREFAB, Translations.Translate(DriveCommon.TK_SORTBTN_PREFAB_TOOLTIP), VehicleSortMode.PrefabOrder);
+            _sortBtnAlpha = AddSortButton(Panel, Margin + 45f, currentY, DriveCommon.TEX_SORT_ICON_ALPHA, Translations.Translate(DriveCommon.TK_SORTBTN_ALPHA_TOOLTIP), VehicleSortMode.Alphabetical);
+            _sortBtnAI = AddSortButton(Panel, Margin + 90f, currentY, DriveCommon.TEX_SORT_ICON_AI, Translations.Translate(DriveCommon.TK_SORTBTN_AI_TOOLTIP), VehicleSortMode.VehicleAI);
+            UpdateSortButtons();
+
+            currentY += 40f + Margin;
+
             _vehicleList = UIList.AddUIList<MainPanelRow>(Panel, Margin, currentY, ListWidth, ListHeight, VehicleRowHeight);
-            _vehicleList.Data = BuildVehicleData(trailers: false);
+            _vehicleList.Data = BuildVehicleData(trailers: false, _sortMode);
             _vehicleList.EventSelectionChanged += (component, obj) =>
             {
                 if (Panel.isVisible && obj is uint index)
@@ -111,7 +128,7 @@ namespace DriveIt.UI
             TrailerPanel = CreateBasePanel();
 
             _trailerList = UIList.AddUIList<MainPanelRow>(TrailerPanel, Margin, Margin, ListWidth, ListHeight, VehicleRowHeight);
-            _trailerList.Data = BuildVehicleData(trailers: true);
+            _trailerList.Data = BuildVehicleData(trailers: true, _sortMode);
             _trailerList.EventSelectionChanged += (component, obj) =>
             {
                 if (TrailerPanel.isVisible && obj is uint index)
@@ -236,18 +253,107 @@ namespace DriveIt.UI
             return info.name.ToLower().Contains("trailer") || info.m_vehicleAI is CarTrailerAI;
         }
 
-        private static FastList<object> BuildVehicleData(bool trailers)
+        private static FastList<object> BuildVehicleData(bool trailers, VehicleSortMode mode)
         {
-            var data = new FastList<object>();
+            var entries = new List<VehicleEntry>();
             for (uint i = 0; i < PrefabCollection<VehicleInfo>.PrefabCount(); i++)
             {
                 var info = PrefabCollection<VehicleInfo>.GetPrefab(i);
                 if (info != null && IsTrailer(info) == trailers)
                 {
-                    data.Add(i);
+                    entries.Add(new VehicleEntry
+                    {
+                        Index = i,
+                        // Sort by the same title the row displays, so the list order matches what the player sees.
+                        Title = info.GetUncheckedLocalizedTitle(),
+                        AiType = info.m_vehicleAI != null ? info.m_vehicleAI.GetType().Name : string.Empty,
+                    });
                 }
             }
+
+            switch (mode)
+            {
+                case VehicleSortMode.PrefabOrder:
+                    entries.Sort((a, b) => a.Index.CompareTo(b.Index));
+                    break;
+                case VehicleSortMode.VehicleAI:
+                    // Group by vehicle AI class, alphabetical within each group.
+                    entries.Sort((a, b) =>
+                    {
+                        int byType = string.Compare(a.AiType, b.AiType, StringComparison.Ordinal);
+                        return byType != 0 ? byType : string.Compare(a.Title, b.Title, StringComparison.CurrentCultureIgnoreCase);
+                    });
+                    break;
+                default:
+                    entries.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.CurrentCultureIgnoreCase));
+                    break;
+            }
+
+            var data = new FastList<object>();
+            foreach (var entry in entries)
+            {
+                data.Add(entry.Index);
+            }
             return data;
+        }
+
+        private UIButton AddSortButton(UIComponent parent, float x, float y, string iconSprite, string tooltip, VehicleSortMode mode)
+        {
+            UIButton button = parent.AddUIComponent<UIButton>();
+            DriveCommon.FormatButton(button);
+            button.normalFgSprite = iconSprite;
+            button.relativePosition = new Vector2(x, y);
+            button.tooltip = tooltip;
+            button.eventClick += (component, eventParam) => SetSortMode(mode);
+            return button;
+        }
+
+        private void SetSortMode(VehicleSortMode mode)
+        {
+            if (_sortMode == mode)
+            {
+                return;
+            }
+            _sortMode = mode;
+            UpdateSortButtons();
+
+            // Re-sort both lists, restoring the current selections.
+            object vehicleSelection = _vehicleList.SelectedIndex >= 0 ? _vehicleList.SelectedItem : null;
+            object trailerSelection = _trailerList.SelectedIndex >= 0 ? _trailerList.SelectedItem : null;
+
+            _vehicleList.Data = BuildVehicleData(trailers: false, _sortMode);
+            _trailerList.Data = BuildVehicleData(trailers: true, _sortMode);
+
+            if (vehicleSelection is uint vehicleIndex)
+            {
+                _vehicleList.FindItem<uint>(vehicleIndex);
+            }
+            if (trailerSelection is uint trailerIndex)
+            {
+                _trailerList.FindItem<uint>(trailerIndex);
+            }
+        }
+
+        private void UpdateSortButtons()
+        {
+            _sortBtnPrefab.normalBgSprite = _sortMode == VehicleSortMode.PrefabOrder ? DriveCommon.TEX_BUTTON_BG_PRESSED : DriveCommon.TEX_BUTTON_BG;
+            _sortBtnAlpha.normalBgSprite = _sortMode == VehicleSortMode.Alphabetical ? DriveCommon.TEX_BUTTON_BG_PRESSED : DriveCommon.TEX_BUTTON_BG;
+            _sortBtnAI.normalBgSprite = _sortMode == VehicleSortMode.VehicleAI ? DriveCommon.TEX_BUTTON_BG_PRESSED : DriveCommon.TEX_BUTTON_BG;
+        }
+
+        // Sort modes for the vehicle/trailer selection lists.
+        private enum VehicleSortMode
+        {
+            PrefabOrder,
+            Alphabetical,
+            VehicleAI,
+        }
+
+        private struct VehicleEntry
+        {
+            public uint Index;
+            public string Title;
+            public string AiType;
         }
 
         private static void GetSpawnColor(VehicleInfo info, out Color color, out bool setColor)
