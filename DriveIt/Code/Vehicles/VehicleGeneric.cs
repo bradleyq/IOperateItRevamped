@@ -437,6 +437,8 @@ namespace DriveIt.Vehicles
             }
         }
 
+        public virtual void ConfigureExtras(bool bExtras) { }
+
         public virtual float odometer { get => m_distanceTravelled; }
         public virtual float speedometer { get => m_vehicleRigidBody.velocity.magnitude * DriveCommon.MS_TO_KMPH / ModSettings.MaxVelocity; }
         public virtual float tachometer { get => m_radps / enginePeakRPS; }

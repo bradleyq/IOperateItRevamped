@@ -54,6 +54,22 @@ namespace DriveIt.Vehicles
         private bool m_constrained = false;
         private bool m_camSet = false;
 
+        public override void ConfigureExtras(bool bExtras)
+        {
+            base.ConfigureExtras(bExtras);
+
+            if (bExtras)
+            {
+                m_vehicleFlags |= Vehicle.Flags.Flying | Vehicle.Flags.TakingOff;
+                m_vehicleFlags &= ~Vehicle.Flags.Landing;
+            }
+            else
+            {
+                m_vehicleFlags |= Vehicle.Flags.Landing;
+                m_vehicleFlags &= ~(Vehicle.Flags.Flying | Vehicle.Flags.TakingOff);
+            }
+        }
+
         public override float springDamp { get => ModSettings.HeliSpringDamp; }
         public override float springOffset { get => ModSettings.HeliSpringOffset; }
         public override Vector3 frontLink { get => Vector3.up * (m_vehicleInfo.m_generatedInfo.m_size.y - m_vehicleInfo.m_attachOffsetFront) + Vector3.forward * (massCenterBias - 0.5f) * m_vehicleInfo.m_generatedInfo.m_size.z; }
@@ -154,15 +170,6 @@ namespace DriveIt.Vehicles
 
         protected override void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
-            if (m_effects.IsExtrasEnabled())
-            {
-                m_vehicleFlags |= Vehicle.Flags.Flying;
-            }
-            else
-            {
-                m_vehicleFlags &= ~Vehicle.Flags.Flying;
-            }
-
             bool slipping = false;
 
             if (m_constrained)

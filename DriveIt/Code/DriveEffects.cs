@@ -1,5 +1,6 @@
 ﻿using AlgernonCommons;
 using ColossalFramework;
+using ColossalFramework.Math;
 using DriveIt.Settings;
 using DriveIt.Utils;
 using DriveIt.Vehicles;
@@ -106,6 +107,7 @@ namespace DriveIt
         private List<EffectInfo> m_specialEffects = new List<EffectInfo>();
         private Dictionary<VehicleInfo.MeshInfo, MeshRenderer> m_subMeshMap = new Dictionary<VehicleInfo.MeshInfo, MeshRenderer>();
         private SmokeEffect m_smokeEffect = null;
+        private Dictionary<EffectInfo, MultiEffectWindow> m_multiEffectWindows = new Dictionary<EffectInfo, MultiEffectWindow>();
 
         private static GUIStyle s_speedoStyle;
         private static GUIStyle s_gearStyle;
@@ -130,12 +132,6 @@ namespace DriveIt
             {
                 m_vehicleColor = color;
             }
-        }
-
-        // Only if extras toggle is not consumed by DriveEffects. Expose toggle to external classes.
-        public bool IsExtrasEnabled()
-        {
-            return m_isExtrasEnabled && m_specialEffects.Count == 0;
         }
 
         public void Initialize(VehicleGeneric vehicle)
@@ -921,8 +917,78 @@ namespace DriveIt
                 m_isExtrasEnabled = !m_isExtrasEnabled;
         }
 
+        // Timing window of a sub-effect of a MultiEffect that AddEffects() decomposed into the
+        // flat effect lists. Otherwise, animation data is lost during decomposition.
+        private class MultiEffectWindow
+        {
+            public float m_startTime;
+            public float m_endTime;
+            public float m_probability;
+            public float m_duration;
+            public bool m_useSimulationTime;
+            public bool m_fixedRandom;
+
+            public bool IsActive()
+            {
+                // Mirrors MultiEffect.RenderEffect: a zero duration leaves the cycle position at 0,
+                // and the start/end window is still checked against it.
+                float num = 0.0f;
+                if (m_duration != 0.0f)
+                {
+                    float time = m_useSimulationTime ? Singleton<SimulationManager>.instance.m_simulationTimer : Time.time;
+                    float f = time / m_duration;
+                    num = (f - Mathf.Floor(f)) * m_duration;
+                }
+                if (num < m_startTime || num > m_endTime)
+                {
+                    return false;
+                }
+                if (m_probability < 1.0f)
+                {
+                    if (m_fixedRandom)
+                    {
+                        // Mirrors MultiEffect.RenderEffect, which seeds Randomizer(id.Index >> 1).
+                        // DriveIt renders effects with an empty InstanceID, so index 0 is used.
+                        if (new Randomizer(0).Int32(1000U) * (1.0 / 1000.0) > m_probability)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (UnityEngine.Random.value > m_probability)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        private bool IsMultiEffectSubActive(EffectInfo effect)
+        {
+            MultiEffectWindow window;
+            if (!m_multiEffectWindows.TryGetValue(effect, out window))
+            {
+                return true;
+            }
+            return window.IsActive();
+        }
+
+        private void RegisterMultiEffectWindow(MultiEffect.SubEffect sub, MultiEffect parent)
+        {
+            m_multiEffectWindows[sub.m_effect] = new MultiEffectWindow
+            {
+                m_startTime = sub.m_startTime,
+                m_endTime = sub.m_endTime,
+                m_probability = sub.m_probability,
+                m_duration = parent.m_duration,
+                m_useSimulationTime = parent.m_useSimulationTime,
+                m_fixedRandom = parent.m_fixedRandom
+            };
+        }
+
         private void AddEffects()
         {
+            m_multiEffectWindows.Clear();
             if (m_vehicleInfo.m_effects != null)
             {
                 foreach (var effect in m_vehicleInfo.m_effects)
@@ -948,6 +1014,7 @@ namespace DriveIt
                             {
                                 foreach (var sub in multiEffect.m_effects)
                                 {
+                                    RegisterMultiEffectWindow(sub, multiEffect);
                                     if (sub.m_effect is EngineSoundEffect esEffect1)
                                     {
                                         m_engineSoundEffects.Add(esEffect1);
@@ -989,6 +1056,12 @@ namespace DriveIt
 
             foreach (var regularEffect in m_regularEffects)
             {
+                if (!IsMultiEffectSubActive(regularEffect))
+                {
+                    continue;
+                }
+                // Vanilla vehicles render effects with timeOffset -1f (Vehicle.Render), which skips the
+                // m_intensityCurve evaluation; keep that so effects look exactly like vanilla traffic.
                 regularEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 regularEffect.PlayEffect(default, area, velocity, acceleration, 1f, listenerInfo, s_audioGroup);
             }
@@ -996,6 +1069,10 @@ namespace DriveIt
             {
                 foreach (var engineEffect in m_engineSoundEffects)
                 {
+                    if (!IsMultiEffectSubActive(engineEffect))
+                    {
+                        continue;
+                    }
                     float vel = ENGINE_PITCH * m_vehicleInstance.tachometer;
                     float accel = 0.0f;
                     if (m_isVelocityAsAccelSound)
@@ -1073,6 +1150,14 @@ namespace DriveIt
             {
                 foreach (var light in m_lightEffects)
                 {
+                    if (!IsMultiEffectSubActive(light))
+                    {
+                        continue;
+                    }
+                    // Vanilla vehicles render lights with timeOffset -1f (Vehicle.Render), which skips the
+                    // m_intensityCurve evaluation in LightEffect.RenderEffect. Feeding an animated timeOffset
+                    // here would multiply the blink pattern by that curve and change the strobe rhythm, so
+                    // lights stay unanimated exactly like the game's own traffic.
                     light.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
@@ -1092,6 +1177,7 @@ namespace DriveIt
                     dustEffect.RenderEffect(default, area2, velocity, acceleration, 1f, -1f, dt, Singleton<RenderManager>.instance.CurrentCameraInfo);
                 }
             }
+            m_vehicleInstance.ConfigureExtras(m_isExtrasEnabled);
         }
 
         private void RemoveEffects()
@@ -1101,6 +1187,7 @@ namespace DriveIt
             m_regularEffects.Clear();
             m_dustEffects.Clear();
             m_specialEffects.Clear();
+            m_multiEffectWindows.Clear();
             SmokeEffect.DestroySmokeEffect(m_smokeEffect);
         }
     }
