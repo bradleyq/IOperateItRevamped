@@ -169,7 +169,6 @@ namespace DriveIt
 
             SpawnParams p = spawn.Clone();
 
-            enabled = true;
             Vector3 spawnPosition = position;
             Quaternion spawnRotation = rotation;
             bool alreadyCreated = false;
@@ -180,6 +179,19 @@ namespace DriveIt
                 spawnRotation = m_vehicle.transform.rotation;
                 alreadyCreated = true;
             }
+
+            // Validate before touching any state: an invalid position (NaN/out of bounds) or a
+            // prefab with broken mesh bounds would spawn a vehicle that immediately explodes
+            // out of the world or corrupts the physics solver.
+            if (!DriveCommon.IsFinite(spawnPosition) || !DriveCommon.IsInsideWorld(spawnPosition)
+                || !DriveCommon.IsValidPrefab(p.info)
+                || (p.infoAlt && !DriveCommon.IsValidPrefab(p.infoAlt)))
+            {
+                Debug.LogError("[DriveIt] Spawn refused: invalid spawn position or vehicle prefab bounds.");
+                return;
+            }
+
+            enabled = true;
             DestroyVehicles();
 
             m_vehicle = InstanceVehicle(p.info, true);

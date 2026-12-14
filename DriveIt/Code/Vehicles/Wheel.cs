@@ -11,6 +11,13 @@ namespace DriveIt.Vehicles
         private const float SLIP_SPEED_REFERENCE_MIN = DriveCommon.LOW_SPEED_SLIP_FLOOR;
         private const float RELAXATION_LENGTH = 0.3f;
         private const float RELAXATION_MIN_SPEED = DriveCommon.LOW_SPEED_HOLD;
+        // Bump-stop limits for suspension travel. Extension is capped at the static sag
+        // (maxExtension); compression is capped at a few times that. Without the upper cap a
+        // ground sample from another map layer (terrain above a tunnel, an overpass, the roof
+        // of a vehicle or building above the wheel) would produce an enormous spring velocity
+        // in a single tick and launch the vehicle out of the world.
+        private const float BUMP_STOP_TRAVEL_MULT = 3.0f;
+        private const float BUMP_STOP_MIN_TRAVEL = DriveCommon.ROAD_WALL_HEIGHT;
 
         public const float GRIP_HIGH_SLIP = 0.5f;
         public const float GRIP_OPTIM_SLIP = 0.2f;
@@ -214,7 +221,8 @@ namespace DriveIt.Vehicles
                 // Positive travel is compression above the configured rest origin;
                 // negative travel is extension below it.
                 float rawTravel = Vector3.Dot(this.heightSample - originWheelBottom, this.normal) / normDotUp;
-                float travel = Mathf.Max(rawTravel, -this.maxExtension);
+                float maxCompression = Mathf.Max(this.maxExtension * BUMP_STOP_TRAVEL_MULT, BUMP_STOP_MIN_TRAVEL);
+                float travel = Mathf.Clamp(rawTravel, -this.maxExtension, maxCompression);
                 float springVel = (travel - this.travel) / Time.fixedDeltaTime;
                 // Exact fixed-step response for a critically damped spring returning
                 // to zero compression. Parameters are calculated per wheel at init.

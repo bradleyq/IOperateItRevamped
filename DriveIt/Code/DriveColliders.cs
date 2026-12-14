@@ -144,7 +144,9 @@ namespace DriveIt
             if (isParked)
             {
                 ref var parkedVehicle = ref Singleton<VehicleManager>.instance.m_parkedVehicles.m_buffer[vehicleId];
-                if (((VehicleParked.Flags) parkedVehicle.m_flags & VehicleParked.Flags.Parking) == 0)
+                if (((VehicleParked.Flags) parkedVehicle.m_flags & VehicleParked.Flags.Parking) == 0
+                    && parkedVehicle.Info != null
+                    && DriveCommon.IsFinite(parkedVehicle.m_position))
                 {
                     vehicleRotation = parkedVehicle.m_rotation;
                     vehiclePosition = parkedVehicle.m_position;
@@ -166,6 +168,14 @@ namespace DriveIt
             {
                 ref var vehicle = ref Singleton<VehicleManager>.instance.m_vehicles.m_buffer[vehicleId];
                 vehicle.GetSmoothPosition(vehicleId, out vehiclePosition, out vehicleRotation);
+
+                if ((vehicle.m_flags & Vehicle.Flags.Created) == 0
+                    || vehicle.Info == null
+                    || !DriveCommon.IsFinite(vehiclePosition))
+                {
+                    m_VehicleColliders[colliderIndex].gameObject.SetActive(false);
+                    return;
+                }
 
                 if ((vehicle.m_flags & Vehicle.Flags.Inverted) > 0) // rotate 180 for inverted train cars
                 {
@@ -209,6 +219,15 @@ namespace DriveIt
 
         public void UpdateGroundCollider(BoxCollider box, BoxCollider box2 = null)
         {
+            if (!DriveCommon.IsFinite(box.transform.position))
+            {
+                for (int i = 0; i < NUM_GROUND_COLLIDERS; i += 1)
+                {
+                    m_GroundColliders[i].gameObject.SetActive(false);
+                }
+                return;
+            }
+
             Vector3 boxSize = box.size;
 
             for (int i = 0; i < NUM_GROUND_COLLIDERS / 2; i += 1)
@@ -220,6 +239,10 @@ namespace DriveIt
                 Vector3 pos = box.transform.TransformPoint(box.center + new Vector3(boxSize.x * x, boxSize.y * y, boxSize.z * z));
                 float vertexY = pos.y;
                 float collideY = MapUtils.CalculateHeight(pos, GROUND_HEIGHT_THRESH, out var _, true);
+                if (!DriveCommon.IsFinite(collideY))
+                {
+                    continue;
+                }
                 pos.y = collideY - GROUND_COLLIDER_HEIGHT * 0.5f;
                 if ((m_GroundColliders[i].Rigidbody.transform.position - pos).magnitude > GROUND_DELTA_THRESH)
                 {
@@ -260,6 +283,10 @@ namespace DriveIt
                     Vector3 pos = box2.transform.TransformPoint(box2.center + new Vector3(boxSize.x * x, boxSize.y * y, boxSize.z * z));
                     float vertexY = pos.y;
                     float collideY = MapUtils.CalculateHeight(pos, GROUND_HEIGHT_THRESH, out var _, true);
+                    if (!DriveCommon.IsFinite(collideY))
+                    {
+                        continue;
+                    }
                     pos.y = collideY - GROUND_COLLIDER_HEIGHT * 0.5f;
                     if ((m_GroundColliders[j].Rigidbody.transform.position - pos).magnitude > GROUND_DELTA_THRESH)
                     {

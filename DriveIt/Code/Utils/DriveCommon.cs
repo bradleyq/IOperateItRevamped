@@ -149,7 +149,7 @@ namespace DriveIt.Utils
         #endregion
 
         #region DriveIt General Constants
-        public const float ROAD_WALL_HEIGHT = 0.75f;            // per tick height delta before the slope is considered a wall
+        public const float ROAD_WALL_HEIGHT = 0.5f;             // per tick height delta before the slope is considered a wall
         public const float ROAD_THICKNESS = 1.5f;               // height delta below road surface to be considered still part of the road
         public const float FLOAT_ERROR = 0.001f;                // a small float value
         public const float FLOAT_CENTER = 0.5f;                 // normalized center value 0.5
@@ -168,6 +168,13 @@ namespace DriveIt.Utils
         public const float LOW_SPEED_HOLD = 2.0f;               // low-speed handling range (~4.5 mph): brake static hold, ABS cutoff, slip-angle filter speed floor
         public const float LOW_SPEED_SLIP_FLOOR = 1.0f;         // minimum reference speed in the slip-ratio denominator (shared by Wheel and tire/TCS/ABS code)
 
+        // Sanity bounds for driven vehicles. The playable area of Cities: Skylines is roughly
+        // 24 km x 24 km centered on the origin, so anything beyond these limits is a runaway
+        // vehicle (physics explosion) rather than a legitimate position.
+        public const float VALID_POSITION_XZ = 30000f;
+        public const float VALID_POSITION_CEILING = 5000f;
+        public const float VALID_POSITION_FLOOR = -2000f;
+
         public enum TRACTIONCTL_LEVEL
         {
             FULL = 0,
@@ -185,6 +192,40 @@ namespace DriveIt.Utils
 
         public static readonly float[] SPEEDUNIT_RATIOS = { MS_TO_KMPH, MS_TO_MPH, MS_TO_CSUS };
         public static readonly string[] SPEEDUNIT_STRINGS = { "km/h", "MPH", "UPH" };
+        #endregion
+
+        #region Sanity Checks
+        public static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        public static bool IsFinite(Vector3 value)
+        {
+            return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
+        }
+
+        public static bool IsInsideWorld(Vector3 position)
+        {
+            return Mathf.Abs(position.x) <= VALID_POSITION_XZ
+                && Mathf.Abs(position.z) <= VALID_POSITION_XZ
+                && position.y <= VALID_POSITION_CEILING
+                && position.y >= VALID_POSITION_FLOOR;
+        }
+
+        public static bool IsValidPrefab(VehicleInfo info)
+        {
+            if (info == null || info.m_mesh == null || info.m_lodMesh == null)
+            {
+                return false;
+            }
+
+            Bounds meshBounds = info.m_mesh.bounds;
+            Bounds lodBounds = info.m_lodMesh.bounds;
+            return IsFinite(meshBounds.center) && IsFinite(meshBounds.size)
+                && IsFinite(lodBounds.center) && IsFinite(lodBounds.size)
+                && lodBounds.size.x > 0.0f && lodBounds.size.y > 0.0f && lodBounds.size.z > 0.0f;
+        }
         #endregion
 
 

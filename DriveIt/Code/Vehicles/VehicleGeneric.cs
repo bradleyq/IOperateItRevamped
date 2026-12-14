@@ -1057,6 +1057,7 @@ namespace DriveIt.Vehicles
             Vector3 vehiclePos = m_vehicleRigidBody.transform.position;
             Vector3 vehicleVel = m_vehicleRigidBody.velocity;
             Vector3 vehicleAngularVel = m_vehicleRigidBody.angularVelocity;
+
             float speed = Vector3.Dot(Vector3.forward, m_vehicleRigidBody.transform.InverseTransformDirection(vehicleVel));
             int invert = Mathf.Abs(speed) < parkSpeed ? 0 : (speed > 0.0f ? 1 : -1);
 
@@ -1078,6 +1079,7 @@ namespace DriveIt.Vehicles
             m_prevVelocity = vehicleVel;
             m_prevPosition = vehiclePos;
         }
+
         private void OnCollisionEnter(Collision collision)
         {
             LimitVelocity();
@@ -1085,11 +1087,28 @@ namespace DriveIt.Vehicles
             ColliderContainer container = collision.collider.gameObject.GetComponent<ColliderContainer>();
             if (container?.Type == ColliderContainer.ContainerType.TYPE_VEHICLE)
             {
-                ref Vehicle otherVehicle = ref Singleton<VehicleManager>.instance.m_vehicles.m_buffer[container.ID];
+                Array16<Vehicle> buffer = Singleton<VehicleManager>.instance.m_vehicles;
+                if (container.ID >= buffer.m_buffer.Length)
+                {
+                    return;
+                }
+
+                ref Vehicle otherVehicle = ref buffer.m_buffer[container.ID];
+                if ((otherVehicle.m_flags & Vehicle.Flags.Created) == 0)
+                {
+                    return;
+                }
 
                 ref Vector3 otherVelocity = ref (otherVehicle.m_lastFrame <= 1 ?
                     ref (otherVehicle.m_lastFrame == 0 ? ref otherVehicle.m_frame0.m_velocity : ref otherVehicle.m_frame1.m_velocity) :
                     ref (otherVehicle.m_lastFrame == 2 ? ref otherVehicle.m_frame2.m_velocity : ref otherVehicle.m_frame3.m_velocity));
+
+                // Never write an invalid value back into the game's own vehicle data; a NaN
+                // velocity here would corrupt the game simulation and can freeze it.
+                if (!DriveCommon.IsFinite(otherVelocity) || !DriveCommon.IsFinite(m_vehicleRigidBody.velocity))
+                {
+                    return;
+                }
 
                 float collisionOrientation = Vector3.Dot(Vector3.Normalize(m_vehicleRigidBody.position - collision.collider.transform.position), Vector3.Normalize(otherVelocity));
 
@@ -1224,9 +1243,18 @@ namespace DriveIt.Vehicles
 
         private void LimitVelocity()
         {
-            if (m_vehicleRigidBody.velocity.magnitude > Settings.ModSettings.MaxVelocity / DriveCommon.MS_TO_KMPH)
+            Vector3 velocity = m_vehicleRigidBody.velocity;
+            if (!DriveCommon.IsFinite(velocity))
             {
-                m_vehicleRigidBody.AddForce(m_vehicleRigidBody.velocity.normalized * Settings.ModSettings.MaxVelocity / DriveCommon.MS_TO_KMPH - m_vehicleRigidBody.velocity, ForceMode.VelocityChange);
+                // Every NaN comparison is false, so a NaN velocity would slip through the
+                // magnitude check below and propagate through the solver; zero it instead.
+                m_vehicleRigidBody.velocity = Vector3.zero;
+                return;
+            }
+
+            if (velocity.magnitude > Settings.ModSettings.MaxVelocity / DriveCommon.MS_TO_KMPH)
+            {
+                m_vehicleRigidBody.AddForce(velocity.normalized * Settings.ModSettings.MaxVelocity / DriveCommon.MS_TO_KMPH - velocity, ForceMode.VelocityChange);
             }
         }
 

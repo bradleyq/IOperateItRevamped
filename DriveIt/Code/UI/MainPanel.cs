@@ -259,7 +259,7 @@ namespace DriveIt.UI
             for (uint i = 0; i < PrefabCollection<VehicleInfo>.PrefabCount(); i++)
             {
                 var info = PrefabCollection<VehicleInfo>.GetPrefab(i);
-                if (info != null && IsTrailer(info) == trailers)
+                if (info != null && IsTrailer(info) == trailers && DriveCommon.IsValidPrefab(info))
                 {
                     entries.Add(new VehicleEntry
                     {
