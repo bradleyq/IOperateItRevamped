@@ -267,6 +267,12 @@ namespace DriveIt.Utils
 
         private static Dictionary<VehicleInfo, List<VehicleInfo>> s_trailerLeads;
 
+        // Maximum number of trailer→lead hops when resolving custom colour support. Vanilla assets
+        // never need more than one hop (trailers are only ever towed by vehicles); the cap is a
+        // hard guarantee that lead resolution terminates even for pathological mod assets
+        // (a trailer that tows another trailer, possibly in a cycle).
+        private const int MAX_TRAILER_LEAD_DEPTH = 3;
+
         private static bool bInit = false;
 
         public static void Initialize()
@@ -393,6 +399,13 @@ namespace DriveIt.Utils
         /// </summary>
         public static bool SupportsCustomColor(VehicleInfo info)
         {
+            return SupportsCustomColor(info, 0);
+        }
+
+        // leadDepth counts the trailer→lead hops already made while resolving a trailer's towing
+        // vehicles; it is capped at MAX_TRAILER_LEAD_DEPTH so lead resolution always terminates.
+        private static bool SupportsCustomColor(VehicleInfo info, int leadDepth)
+        {
             if (info == null || info.m_vehicleAI == null)
             {
                 return false;
@@ -418,7 +431,7 @@ namespace DriveIt.Utils
                     {
                         // Trailer AI is shared by every trailer so custom colour support is
                         // inherited from the towing vehicle prefabs instead.
-                        retVal &= TrailerLeadsSupportCustomColor(info);
+                        retVal &= TrailerLeadsSupportCustomColor(info, leadDepth);
                     }
 
                     return retVal;
@@ -586,8 +599,14 @@ namespace DriveIt.Utils
             }
         }
 
-        private static bool TrailerLeadsSupportCustomColor(VehicleInfo trailerInfo)
+        private static bool TrailerLeadsSupportCustomColor(VehicleInfo trailerInfo, int leadDepth)
         {
+            // Depth cap: do not resolve trailer chains deeper than the maximum.
+            if (leadDepth >= MAX_TRAILER_LEAD_DEPTH)
+            {
+                return false;
+            }
+
             // Built during Initialize(); this fallback only runs if that did not happen.
             if (s_trailerLeads == null)
             {
@@ -605,7 +624,7 @@ namespace DriveIt.Utils
             // the towing vehicles supports custom colours.
             foreach (VehicleInfo leadInfo in leads)
             {
-                if ((leadInfo != trailerInfo) && SupportsCustomColor(leadInfo))
+                if ((leadInfo != trailerInfo) && SupportsCustomColor(leadInfo, leadDepth + 1))
                 {
                     return true;
                 }
