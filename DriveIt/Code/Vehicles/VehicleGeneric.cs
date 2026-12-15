@@ -235,7 +235,7 @@ namespace DriveIt.Vehicles
             return s_joint;
         }
 
-        public void Initialize(Vector3 position, Quaternion rotation, VehicleInfo vehicleInfo, Vehicle.Flags vehicleFlags, int variation, Color vehicleColor, bool setColor)
+        public void Initialize(Vector3 position, Quaternion rotation, VehicleInfo vehicleInfo, Vehicle.Flags vehicleFlags, int variation, Color vehicleColor)
         {
             m_vehicleColor = vehicleColor;
             m_vehicleColor.a = 0; // Make sure blinking is not set.
@@ -366,7 +366,7 @@ namespace DriveIt.Vehicles
             InitializeEnd();
 
             if (IsPrimary()) DriveEffects.SetPrimary(m_effects);
-            m_effects.UpdateVehicleInfo(vehicleInfo, vehicleColor, setColor);
+            m_effects.UpdateVehicleInfo(vehicleInfo, vehicleColor);
             m_effects.StartEffects();
 
             gameObject.SetActive(true);

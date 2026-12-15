@@ -46,9 +46,6 @@ namespace DriveIt.UI
         // Currently selected color.
         private Color _color;
 
-        // Whether to use the color value.
-        private bool _useColor;
-
         // Colors the cycle button steps through for the current prefab, and the current position in them.
         private readonly List<Color> _palette = new List<Color>();
         private int _paletteIndex = -1;
@@ -118,10 +115,11 @@ namespace DriveIt.UI
         }
 
         /// <summary>
-        /// Sets the prefab to render.
+        /// Sets the prefab to render. A new prefab builds a new color palette; the first entry
+        /// (the default color) is selected and EventColorChanged is raised.
         /// </summary>
         /// <param name="info">Prefab to render.</param>
-        public void SetTarget(VehicleInfo info, Color color = default, bool useColor = false)
+        public void SetTarget(VehicleInfo info)
         {
             // A new prefab has a new set of cycle colors.
             if (info != _renderInfo)
@@ -132,18 +130,62 @@ namespace DriveIt.UI
 
             // Update current selection to the new prefab.
             _renderInfo = info;
-
-            // Update current selection color.
-            _color = color;
-
-            // Update color state.
-            _useColor = useColor;
-
             _colorButton.isEnabled = info != null;
-            SyncPaletteIndex();
+
+            // Select the default color.
+            SelectDefaultColor();
 
             // Show the updated render.
             RenderPreview();
+        }
+
+        /// <summary>
+        /// Selects a specific color: the matching palette entry when there is one, otherwise the
+        /// color is kept as an out-of-palette override (e.g. mirroring an in-world vehicle whose
+        /// color comes from a transport line). Raises EventColorChanged.
+        /// </summary>
+        /// <param name="color">Color to select.</param>
+        public void SetSelectedColor(Color color)
+        {
+            if (_renderInfo == null)
+            {
+                return;
+            }
+
+            if (_palette.Count == 0)
+            {
+                BuildPalette(_renderInfo);
+            }
+
+            color.a = 0.0f; // Make sure blinking is not set.
+            _paletteIndex = -1;
+            for (int i = 0; i < _palette.Count; i++)
+            {
+                if (SameColor(_palette[i], color))
+                {
+                    _paletteIndex = i;
+                    break;
+                }
+            }
+
+            _color = _paletteIndex >= 0 ? _palette[_paletteIndex] : color;
+
+            RenderPreview();
+            EventColorChanged?.Invoke(_color);
+        }
+
+        // Selects palette index 0 (the default color) and raises EventColorChanged.
+        private void SelectDefaultColor()
+        {
+            if (_palette.Count == 0 && _renderInfo != null)
+            {
+                BuildPalette(_renderInfo);
+            }
+
+            _paletteIndex = 0;
+            _color = _palette.Count > 0 ? _palette[0] : default;
+
+            EventColorChanged?.Invoke(_color);
         }
 
         /// <summary>
@@ -157,7 +199,7 @@ namespace DriveIt.UI
             if (_renderInfo?.m_mesh != null && _renderInfo.m_material != null)
             {
                 // Render.
-                _renderer.RenderVehicle(_renderInfo, _color, _useColor);
+                _renderer.RenderVehicle(_renderInfo, _color);
 
                 // We got a valid render; ensure preview sprite is square (decal previews can change width), set display texture, and set status flag.
                 _previewSprite.relativePosition = Vector2.zero;
@@ -192,8 +234,8 @@ namespace DriveIt.UI
         }
 
         /// <summary>
-        /// Steps to the next color: the vehicle's own distinct colors if it has more than one, otherwise the
-        /// Unity default colors.
+        /// Steps to the next color in the palette: the default color, the vehicle's own distinct
+        /// colors and, for whitelisted AI types, the Unity default colors.
         /// </summary>
         private void CycleColor()
         {
@@ -205,12 +247,10 @@ namespace DriveIt.UI
             if (_palette.Count == 0)
             {
                 BuildPalette(_renderInfo);
-                SyncPaletteIndex();
             }
 
             _paletteIndex = (_paletteIndex + 1) % _palette.Count;
             _color = _palette[_paletteIndex];
-            _useColor = true;
 
             RenderPreview();
             EventColorChanged?.Invoke(_color);
@@ -220,21 +260,24 @@ namespace DriveIt.UI
         {
             _palette.Clear();
 
+            // Material color is first default
+            if (info.m_material != null)
+            {
+                AddDistinct(info.m_material.color);
+            }
+
             // Distinct colors the prefab defines. Vehicles without color variation repeat one color in all slots.
             AddDistinct(info.m_color0);
             AddDistinct(info.m_color1);
             AddDistinct(info.m_color2);
             AddDistinct(info.m_color3);
 
-            // Fewer than two means there is nothing to cycle; fall back to the Unity defaults.
-            if (_palette.Count < 2 && info.m_useColorVariations)
+            // Add additional colors based on whitelisted custom color AI types.
+            if (DriveCommon.SupportsCustomColor(info) && SameColor(info.m_color0, info.m_color1) && SameColor(info.m_color1, info.m_color2) && SameColor(info.m_color2, info.m_color3))
             {
-                _palette.Clear();
                 foreach (Color defaultColor in UnityDefaultColors)
                 {
-                    Color azColor = defaultColor;
-                    azColor.a = 0.0f;
-                    _palette.Add(azColor);
+                    AddDistinct(defaultColor);
                 }
             }
         }
@@ -250,30 +293,6 @@ namespace DriveIt.UI
                 }
             }
             _palette.Add(color);
-        }
-
-        // Points the cycle at the current color when it is one of the palette colors, so the next click moves on from it.
-        private void SyncPaletteIndex()
-        {
-            if (_palette.Count == 0 && _renderInfo != null && _useColor)
-            {
-                BuildPalette(_renderInfo);
-            }
-
-            _paletteIndex = -1;
-            if (!_useColor)
-            {
-                return;
-            }
-
-            for (int i = 0; i < _palette.Count; i++)
-            {
-                if (SameColor(_palette[i], _color))
-                {
-                    _paletteIndex = i;
-                    return;
-                }
-            }
         }
 
         private static bool SameColor(Color a, Color b)

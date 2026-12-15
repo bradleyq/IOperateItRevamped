@@ -57,12 +57,7 @@ namespace DriveIt.UI
             }
         }
 
-        public void RenderVehicle(VehicleInfo info)
-        {
-            RenderVehicle(info, info.m_color0);
-        }
-
-        public void RenderVehicle(VehicleInfo info, Color color, bool useColor = true)
+        public void RenderVehicle(VehicleInfo info, Color color)
         {
             InfoManager infoManager = Singleton<InfoManager>.instance;
             InfoManager.InfoMode currentMod = infoManager.CurrentMode;
@@ -111,7 +106,7 @@ namespace DriveIt.UI
             materialBlock.SetMatrix(instance.ID_TyreMatrix, matrixTyre);
             materialBlock.SetVector(instance.ID_TyrePosition, Vector3.zero);
             materialBlock.SetVector(instance.ID_LightState, Vector3.zero);
-            if (useColor) materialBlock.SetColor(instance.ID_Color, color);
+            materialBlock.SetColor(instance.ID_Color, color);
 
             instance.m_drawCallData.m_defaultCalls = instance.m_drawCallData.m_defaultCalls + 1;
 

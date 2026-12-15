@@ -91,7 +91,7 @@ namespace DriveIt.UI
                         variationAlt = vehicleAlt.m_gateIndex;
                         colorAlt = vehicleAltInfo.m_vehicleAI.GetColor(trailerId, ref vehicleAlt, infoMode, infoSubMode);
                     }
-                    DriveController.instance.StartDriving(vehicle.GetLastFramePosition(), vehicle.GetLastFrameData().m_rotation, vehicle.Info, vehicle.m_flags, vehicle.m_gateIndex, vehicleAltInfo, flagsAlt, variationAlt, color, true, colorAlt, true);
+                    DriveController.instance.StartDriving(vehicle.GetLastFramePosition(), vehicle.GetLastFrameData().m_rotation, vehicle.Info, vehicle.m_flags, vehicle.m_gateIndex, vehicleAltInfo, flagsAlt, variationAlt, color, colorAlt);
                     if (MainPanel.instance)
                     {
                         MainPanel.instance.SelectFromWorld(vehicle.Info, color, vehicleAltInfo, colorAlt);
@@ -101,7 +101,7 @@ namespace DriveIt.UI
                 {
                     ref VehicleParked vehicleParked = ref Singleton<VehicleManager>.instance.m_parkedVehicles.m_buffer[instanceID.ParkedVehicle];
                     Color color = vehicleParked.Info.m_vehicleAI.GetColor(instanceID.ParkedVehicle, ref vehicleParked, infoMode, infoSubMode);
-                    DriveController.instance.StartDriving(vehicleParked.m_position, vehicleParked.m_rotation, vehicleParked.Info, 0, 0, null, 0, 0, color, true);
+                    DriveController.instance.StartDriving(vehicleParked.m_position, vehicleParked.m_rotation, vehicleParked.Info, 0, 0, null, 0, 0, color);
                     if (MainPanel.instance)
                     {
                         MainPanel.instance.SelectFromWorld(vehicleParked.Info, color, null, default);

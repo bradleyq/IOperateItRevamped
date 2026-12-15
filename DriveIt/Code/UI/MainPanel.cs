@@ -44,20 +44,16 @@ namespace DriveIt.UI
         // Current UI selections. Pushed to DriveController only when Spawn is clicked.
         private VehicleInfo _selectedVehicle;
         private Color _selectedColor;
-        private bool _selectedSetColor;
         private VehicleInfo _selectedTrailer;
         private Color _selectedTrailerColor;
-        private bool _selectedTrailerSetColor;
 
         private void Awake()
         {
             instance = this;
             _selectedVehicle = null;
             _selectedColor = default;
-            _selectedSetColor = false;
             _selectedTrailer = null;
             _selectedTrailerColor = default;
-            _selectedTrailerSetColor = false;
             #region Main Panel
             Panel = CreateBasePanel();
 
@@ -86,7 +82,6 @@ namespace DriveIt.UI
             _previewPanel.EventColorChanged += color =>
             {
                 _selectedColor = color;
-                _selectedSetColor = true;
             };
 
             currentY += _vehicleList.height + Margin;
@@ -142,7 +137,6 @@ namespace DriveIt.UI
             _trailerPreviewPanel.EventColorChanged += color =>
             {
                 _selectedTrailerColor = color;
-                _selectedTrailerSetColor = true;
             };
 
             TrailerPanel.height = Margin + ListHeight + Margin;
@@ -356,21 +350,6 @@ namespace DriveIt.UI
             public string AiType;
         }
 
-        private static void GetSpawnColor(VehicleInfo info, out Color color, out bool setColor)
-        {
-            if (info.name == "Forest Forwarder 01") // The Forest Forwarder has blinking alpha set for some reason
-            {
-                color = info.m_color0;
-                color.a = 0;
-                setColor = true;
-            }
-            else
-            {
-                color = default;
-                setColor = false;
-            }
-        }
-
         private void RefreshButtons()
         {
             bool hasVehicle = _selectedVehicle != null;
@@ -389,9 +368,10 @@ namespace DriveIt.UI
             if (info != _selectedVehicle)
             {
                 _selectedVehicle = info;
-                GetSpawnColor(info, out _selectedColor, out _selectedSetColor);
+
+                // Builds the colour palette, selects the default color and raises EventColorChanged.
+                _previewPanel.SetTarget(info);
             }
-            _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
             RefreshButtons();
         }
 
@@ -406,9 +386,10 @@ namespace DriveIt.UI
             if (info != _selectedTrailer)
             {
                 _selectedTrailer = info;
-                GetSpawnColor(info, out _selectedTrailerColor, out _selectedTrailerSetColor);
+
+                // Builds the colour palette, selects the default color and raises EventColorChanged.
+                _trailerPreviewPanel.SetTarget(info);
             }
-            _trailerPreviewPanel.SetTarget(info, _selectedTrailerColor, _selectedTrailerSetColor);
         }
 
         /// <summary>
@@ -427,18 +408,16 @@ namespace DriveIt.UI
             color.a = 0.0f; // Make sure blinking is not set.
             _vehicleList.FindItem<uint>((uint)info.m_prefabDataIndex);
             _selectedVehicle = info;
-            _selectedColor = color;
-            _selectedSetColor = true;
-            _previewPanel.SetTarget(info, _selectedColor, _selectedSetColor);
+            _previewPanel.SetTarget(info);
+            _previewPanel.SetSelectedColor(color);
 
             if (trailerInfo != null)
             {
                 trailerColor.a = 0.0f;
                 _trailerList.FindItem<uint>((uint)trailerInfo.m_prefabDataIndex);
                 _selectedTrailer = trailerInfo;
-                _selectedTrailerColor = trailerColor;
-                _selectedTrailerSetColor = true;
-                _trailerPreviewPanel.SetTarget(trailerInfo, _selectedTrailerColor, _selectedTrailerSetColor);
+                _trailerPreviewPanel.SetTarget(trailerInfo);
+                _trailerPreviewPanel.SetSelectedColor(trailerColor);
             }
             _trailerBox.isChecked = trailerInfo != null;
 
@@ -483,11 +462,11 @@ namespace DriveIt.UI
         {
             DriveController controller = DriveController.instance;
             controller.UpdateVehicleInfo(_selectedVehicle);
-            controller.UpdateColor(_selectedColor, _selectedSetColor);
+            controller.UpdateColor(_selectedColor);
 
             bool useTrailer = _trailerBox.isChecked && _selectedTrailer != null;
             controller.UpdateVehicleInfoAlt(useTrailer ? _selectedTrailer : null);
-            controller.UpdateColorAlt(useTrailer ? _selectedTrailerColor : default, useTrailer && _selectedTrailerSetColor);
+            controller.UpdateColorAlt(useTrailer ? _selectedTrailerColor : default);
         }
 
         private void BeginPositionSelect()

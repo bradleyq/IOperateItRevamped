@@ -23,13 +23,11 @@ namespace DriveIt
             public Vehicle.Flags flags;
             public int variation;
             public Color color;
-            public bool setColor;
 
             public VehicleInfo infoAlt;
             public Vehicle.Flags flagsAlt;
             public int variationAlt;
             public Color colorAlt;
-            public bool setColorAlt;
 
             public SpawnParams Clone() => (SpawnParams)MemberwiseClone();
         }
@@ -50,22 +48,20 @@ namespace DriveIt
             return false;
         }
 
-        public void UpdateColors(Color color, bool enable, Color colorAlt, bool enableAlt)
+        public void UpdateColors(Color color, Color colorAlt)
         {
-            UpdateColor(color, enable);
-            UpdateColorAlt(colorAlt, enableAlt);
+            UpdateColor(color);
+            UpdateColorAlt(colorAlt);
         }
 
-        public void UpdateColor(Color color, bool enable)
+        public void UpdateColor(Color color)
         {
             m_pending.color = color;
-            m_pending.setColor = enable;
         }
 
-        public void UpdateColorAlt(Color color, bool enable)
+        public void UpdateColorAlt(Color color)
         {
             m_pending.colorAlt = color;
-            m_pending.setColorAlt = enable;
         }
 
         public void UpdateVehicleInfos(VehicleInfo info, VehicleInfo infoAlt)
@@ -137,13 +133,13 @@ namespace DriveIt
 
         public void StartDriving(Vector3 position, Quaternion rotation,
             VehicleInfo vehicleInfo, Vehicle.Flags flags, int variation,
-            VehicleInfo vehicleInfoAlt, Vehicle.Flags flagsAlt, int variationAlt, Color vehicleColor, bool setColor)
-            => StartDriving(position, rotation, vehicleInfo, flags, variation, vehicleInfoAlt, flagsAlt, variationAlt, vehicleColor, setColor, vehicleColor, setColor);
+            VehicleInfo vehicleInfoAlt, Vehicle.Flags flagsAlt, int variationAlt, Color vehicleColor)
+            => StartDriving(position, rotation, vehicleInfo, flags, variation, vehicleInfoAlt, flagsAlt, variationAlt, vehicleColor, vehicleColor);
 
         public void StartDriving(Vector3 position, Quaternion rotation,
             VehicleInfo vehicleInfo, Vehicle.Flags flags, int variation,
             VehicleInfo vehicleInfoAlt, Vehicle.Flags flagsAlt, int variationAlt,
-            Color vehicleColor, bool setColor, Color vehicleColorAlt, bool setColorAlt)
+            Color vehicleColor, Color vehicleColorAlt)
         {
             StartDriving(position, rotation, new SpawnParams
             {
@@ -151,12 +147,10 @@ namespace DriveIt
                 flags = flags,
                 variation = variation,
                 color = vehicleColor,
-                setColor = setColor,
                 infoAlt = vehicleInfoAlt,
                 flagsAlt = flagsAlt,
                 variationAlt = variationAlt,
                 colorAlt = vehicleColorAlt,
-                setColorAlt = setColorAlt,
             });
         }
 
@@ -195,12 +189,12 @@ namespace DriveIt
             DestroyVehicles();
 
             m_vehicle = InstanceVehicle(p.info, true);
-            m_vehicle.Initialize(spawnPosition, spawnRotation, p.info, p.flags, p.variation, p.color, p.setColor);
+            m_vehicle.Initialize(spawnPosition, spawnRotation, p.info, p.flags, p.variation, p.color);
 
             if (p.infoAlt)
             {
                 m_vehicleAlt = InstanceVehicle(p.infoAlt, false);
-                m_vehicleAlt.Initialize(spawnPosition + spawnRotation * (m_vehicle.backLink - m_vehicleAlt.frontLink), spawnRotation, p.infoAlt, p.flagsAlt, p.variationAlt, p.colorAlt, p.setColorAlt);
+                m_vehicleAlt.Initialize(spawnPosition + spawnRotation * (m_vehicle.backLink - m_vehicleAlt.frontLink), spawnRotation, p.infoAlt, p.flagsAlt, p.variationAlt, p.colorAlt);
 
                 ConfigurableJoint joint = m_vehicle.ConfigureJoint();
                 joint.connectedBody = m_vehicleAlt.GetRigidbody();

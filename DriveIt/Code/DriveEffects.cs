@@ -85,7 +85,6 @@ namespace DriveIt
         private bool m_isExtrasEnabled = false;
         private bool m_isLightEnabled = false;
         private bool m_isDusty = false;
-        private bool m_vehicleColorSet = false;
         private bool m_isTireVehicle = false;
         private bool m_isHeadlightVehicle = false;
         private bool m_isTaillightVehicle = false;
@@ -124,14 +123,10 @@ namespace DriveIt
         public bool IsPrimary() { return this == s_primaryEffect; }
         public static void SetPrimary(DriveEffects effects) { s_primaryEffect = effects; }
 
-        public void UpdateVehicleInfo(VehicleInfo info, Color color, bool setColor = false)
+        public void UpdateVehicleInfo(VehicleInfo info, Color color)
         {
             m_vehicleInfo = info;
-            m_vehicleColorSet = setColor;
-            if (setColor)
-            {
-                m_vehicleColor = color;
-            }
+            m_vehicleColor = color;
         }
 
         public void Initialize(VehicleGeneric vehicle)
@@ -267,7 +262,6 @@ namespace DriveIt
             m_subMeshMap.Clear();
             m_visualObject.SetActive(false);
             this.enabled = false;
-            m_vehicleColorSet = false;
             m_vehicleColor = default;
             m_vehicleInfo = null;
             m_lightState = Vector4.zero;
@@ -410,10 +404,7 @@ namespace DriveIt
                 m_lightState.w = 0.0f;
             }
             materialBlock.SetVector(Singleton<VehicleManager>.instance.ID_LightState, m_lightState);
-            if (m_vehicleColorSet)
-            {
-                materialBlock.SetColor(Singleton<VehicleManager>.instance.ID_Color, m_vehicleColor);
-            }
+            materialBlock.SetColor(Singleton<VehicleManager>.instance.ID_Color, m_vehicleColor);
 
             m_headlight.enabled = m_isLightEnabled && m_isHeadlightVehicle;
 

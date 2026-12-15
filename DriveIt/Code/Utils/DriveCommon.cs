@@ -3,6 +3,7 @@ using AlgernonCommons.UI;
 using ColossalFramework;
 using ColossalFramework.UI;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -194,41 +195,6 @@ namespace DriveIt.Utils
         public static readonly string[] SPEEDUNIT_STRINGS = { "km/h", "MPH", "UPH" };
         #endregion
 
-        #region Sanity Checks
-        public static bool IsFinite(float value)
-        {
-            return !float.IsNaN(value) && !float.IsInfinity(value);
-        }
-
-        public static bool IsFinite(Vector3 value)
-        {
-            return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
-        }
-
-        public static bool IsInsideWorld(Vector3 position)
-        {
-            return Mathf.Abs(position.x) <= VALID_POSITION_XZ
-                && Mathf.Abs(position.z) <= VALID_POSITION_XZ
-                && position.y <= VALID_POSITION_CEILING
-                && position.y >= VALID_POSITION_FLOOR;
-        }
-
-        public static bool IsValidPrefab(VehicleInfo info)
-        {
-            if (info == null || info.m_mesh == null || info.m_lodMesh == null)
-            {
-                return false;
-            }
-
-            Bounds meshBounds = info.m_mesh.bounds;
-            Bounds lodBounds = info.m_lodMesh.bounds;
-            return IsFinite(meshBounds.center) && IsFinite(meshBounds.size)
-                && IsFinite(lodBounds.center) && IsFinite(lodBounds.size)
-                && lodBounds.size.x > 0.0f && lodBounds.size.y > 0.0f && lodBounds.size.z > 0.0f;
-        }
-        #endregion
-
-
         public const string SETTINGS_PATH               = "DriveIt.xml";
 
         public const string TEX_BUTTON_ICON             = "Textures/DriveItIcon";
@@ -266,6 +232,24 @@ namespace DriveIt.Utils
         public const string SHADER_WIREFRAME            = "Shaders/wireframeshader";
         public const string SHADER_WIREFRAME_ASSET      = "Wireframe";
 
+        // AI Types that support arbitrary color
+        private static readonly Type[] CUSTOM_COLOR_AI_TYPES =
+        {
+            typeof(BusAI),
+            typeof(CargoPlaneAI),
+            typeof(CargoShipAI),
+            typeof(CargoTrainAI),
+            typeof(CarTrailerAI),
+            typeof(PassengerFerryAI),
+            typeof(PassengerHelicopterAI),
+            typeof(PassengerPlaneAI),
+            typeof(PassengerTrainAI),
+            typeof(PrivatePlaneAI),
+            typeof(RocketAI),
+            typeof(TramAI),
+            typeof(TrolleybusAI),
+        };
+
         private static EffectsWrapper s_effectsWrapper;
 
         public static UITextureAtlas s_driveCommonAtlas;
@@ -281,6 +265,8 @@ namespace DriveIt.Utils
         public static string s_downshiftController1;
         public static string s_downshiftController2;
 
+        private static Dictionary<VehicleInfo, List<VehicleInfo>> s_trailerLeads;
+
         private static bool bInit = false;
 
         public static void Initialize()
@@ -290,6 +276,9 @@ namespace DriveIt.Utils
                 bInit = true;
 
                 s_effectsWrapper = Singleton<EffectManager>.instance.m_EffectsWrapper;
+
+                // Pre-build the trailer lead map while loading
+                BuildTrailerLeads();
 
                 {
                     int index = 0;
@@ -364,6 +353,79 @@ namespace DriveIt.Utils
                     s_downshiftController2 = "joystick button 0";
                 }
             }
+        }
+
+        public static bool IsFinite(float value)
+        {
+            return !float.IsNaN(value) && !float.IsInfinity(value);
+        }
+
+        public static bool IsFinite(Vector3 value)
+        {
+            return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
+        }
+
+        public static bool IsInsideWorld(Vector3 position)
+        {
+            return Mathf.Abs(position.x) <= VALID_POSITION_XZ
+                && Mathf.Abs(position.z) <= VALID_POSITION_XZ
+                && position.y <= VALID_POSITION_CEILING
+                && position.y >= VALID_POSITION_FLOOR;
+        }
+
+        public static bool IsValidPrefab(VehicleInfo info)
+        {
+            if (info == null || info.m_mesh == null || info.m_lodMesh == null)
+            {
+                return false;
+            }
+
+            Bounds meshBounds = info.m_mesh.bounds;
+            Bounds lodBounds = info.m_lodMesh.bounds;
+            return IsFinite(meshBounds.center) && IsFinite(meshBounds.size)
+                && IsFinite(lodBounds.center) && IsFinite(lodBounds.size)
+                && lodBounds.size.x > 0.0f && lodBounds.size.y > 0.0f && lodBounds.size.z > 0.0f;
+        }
+
+        /// <summary>
+        /// True when a prefab's vehicle AI supports custom colours, i.e. the model is expected to
+        /// render correctly when tinted with an arbitrary colour.
+        /// </summary>
+        public static bool SupportsCustomColor(VehicleInfo info)
+        {
+            if (info == null || info.m_vehicleAI == null)
+            {
+                return false;
+            }
+
+            Type aiType = info.m_vehicleAI.GetType();
+            foreach (Type allowed in CUSTOM_COLOR_AI_TYPES)
+            {
+                if (allowed.IsAssignableFrom(aiType))
+                {
+                    bool retVal = info.m_useColorVariations;
+
+                    //Special case handling for certain AI types:
+
+                    // Buses and trailers need special handling; every other type is decided by the whitelist.
+                    if (info.m_vehicleAI is BusAI busAI)
+                    {
+                        retVal &= busAI.m_transportInfo != null
+                               && busAI.m_transportInfo.m_transportType != TransportInfo.TransportType.EvacuationBus;
+                    }
+
+                    if (info.m_vehicleAI is CarTrailerAI)
+                    {
+                        // Trailer AI is shared by every trailer so custom colour support is
+                        // inherited from the towing vehicle prefabs instead.
+                        retVal &= TrailerLeadsSupportCustomColor(info);
+                    }
+
+                    return retVal;
+                }
+            }
+
+            return false;
         }
 
         public static void DrawRingSegment(Vector2 center, float outerR, float innerR, float startAngle, float endAngle, float fill, Color color, Material mat)
@@ -487,6 +549,69 @@ namespace DriveIt.Utils
             SoundEffect clipEffect = s_effectsWrapper.CreateSoundEffect(name, clip, ref settings) as SoundEffect;
 
             return clipEffect;
+        }
+
+        private static void BuildTrailerLeads()
+        {
+            s_trailerLeads = new Dictionary<VehicleInfo, List<VehicleInfo>>();
+
+            int prefabCount = PrefabCollection<VehicleInfo>.PrefabCount();
+            for (int i = 0; i < prefabCount; i++)
+            {
+                VehicleInfo leadInfo = PrefabCollection<VehicleInfo>.GetPrefab((uint)i);
+                if (leadInfo == null || leadInfo.m_trailers == null)
+                {
+                    continue;
+                }
+
+                foreach (VehicleInfo.VehicleTrailer trailer in leadInfo.m_trailers)
+                {
+                    if (trailer.m_info == null || !(trailer.m_info.m_vehicleAI is CarTrailerAI) || trailer.m_info == leadInfo)
+                    {
+                        continue;
+                    }
+
+                    List<VehicleInfo> existing;
+                    if (!s_trailerLeads.TryGetValue(trailer.m_info, out existing))
+                    {
+                        existing = new List<VehicleInfo>();
+                        s_trailerLeads.Add(trailer.m_info, existing);
+                    }
+
+                    if (!existing.Contains(leadInfo))
+                    {
+                        existing.Add(leadInfo);
+                    }
+                }
+            }
+        }
+
+        private static bool TrailerLeadsSupportCustomColor(VehicleInfo trailerInfo)
+        {
+            // Built during Initialize(); this fallback only runs if that did not happen.
+            if (s_trailerLeads == null)
+            {
+                BuildTrailerLeads();
+            }
+
+            List<VehicleInfo> leads;
+            if (!s_trailerLeads.TryGetValue(trailerInfo, out leads))
+            {
+                // No towing vehicle found for this trailer: no custom colour support.
+                return false;
+            }
+
+            // A trailer can be towed by several vehicle types; support is inherited when any of
+            // the towing vehicles supports custom colours.
+            foreach (VehicleInfo leadInfo in leads)
+            {
+                if ((leadInfo != trailerInfo) && SupportsCustomColor(leadInfo))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }
