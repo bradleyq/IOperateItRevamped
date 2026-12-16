@@ -201,5 +201,38 @@ namespace DriveIt.Utils
 
             Graphics.DrawMesh(m_debugMeshCube, matrix, debugMat, 24, m_mainCamera, 0, m_debugMaterialBlock);
         }
+
+        /// <summary>
+        /// Draws a mesh with the debug wireframe material. The mesh vertices are
+        /// expected to be in world space (identity transform), e.g. a warped road
+        /// collision mesh baked at build time.
+        /// </summary>
+        public static void DrawDebugMesh(Mesh mesh, Color color)
+        {
+            if (!Logging.DetailLogging || mesh == null) return;
+
+            Initialize();
+
+            Material debugMat;
+            if (m_debugMaterialWire != null)
+            {
+                debugMat = m_debugMaterialWire;
+            }
+            else
+            {
+                debugMat = m_debugMaterial;
+            }
+            debugMat.renderQueue = 4000;
+
+            m_debugMaterialBlock.Clear();
+            m_debugMaterialBlock.SetFloat("_WireThickness", 400f);
+            m_debugMaterialBlock.SetFloat("_WireSmoothness", 3f);
+            m_debugMaterialBlock.SetColor("_WireColor", color);
+            m_debugMaterialBlock.SetColor("_Color", color);
+            m_debugMaterialBlock.SetColor("_BaseColor", Color.clear);
+            m_debugMaterialBlock.SetFloat("_MaxTriSize", 200f);
+
+            Graphics.DrawMesh(mesh, Matrix4x4.identity, debugMat, 24, m_mainCamera, 0, m_debugMaterialBlock);
+        }
     }
 }

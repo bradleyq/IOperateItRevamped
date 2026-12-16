@@ -1,4 +1,5 @@
 ﻿using ColossalFramework;
+using DriveIt.Settings;
 using UnityEngine;
 using static ItemClass;
 using static PathUnit;
@@ -33,6 +34,14 @@ namespace DriveIt.Utils
         private const float ROAD_RAYCAST_LOWER = -7.5f;
         private const float ROAD_VALID_LANE_DIST_MULT = 1.25f;
         private const float ROAD_VALID_LANE_H_DIFF = 0.75f;
+
+        // Precise road-surface sampling (RoadColliders): raycast origin above the
+        // sample point, downward depth, and the maximum deviation from the analytic
+        // lane height still accepted as a refinement (rejects overpass decks etc.).
+        private const float ROAD_PRECISION_START_MARGIN = 1.0f;
+        private const float ROAD_PRECISION_DEPTH = 8.0f;
+        private const float ROAD_PRECISION_TOLERANCE = 2.0f;
+        private static readonly int ROAD_COLLIDER_LAYER_MASK = LAYER_ROAD >= 0 ? 1 << LAYER_ROAD : 0;
         public static bool RayCast(RaycastInput rayCastInput, out RaycastOutput result)
         {
             result = default;
@@ -195,6 +204,21 @@ namespace DriveIt.Utils
                             GetClosestLanePositionOnNodeFiltered(nodeId, segmentId, (ushort)lane, position, ref roadPos);
                             height = roadPos.y;
                         }
+                    }
+                }
+
+                // Precise road surface: refine the sampled height with the warped road
+                // collider (full prefab cross-section) when one is loaded under the
+                // sample point. Falls back to the analytic lane height when no collider
+                // is present or the first hit is inconsistent with it (e.g. an overpass
+                // deck above a lower road).
+                if (ModSettings.RoadCollision && !ignoreColliders && ROAD_COLLIDER_LAYER_MASK != 0)
+                {
+                    Vector3 rayOrigin = position + Vector3.up * (objectHeight + ROAD_PRECISION_START_MARGIN);
+                    if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit roadHit, objectHeight + ROAD_PRECISION_DEPTH, ROAD_COLLIDER_LAYER_MASK)
+                        && Mathf.Abs(roadHit.point.y - height) < ROAD_PRECISION_TOLERANCE)
+                    {
+                        height = roadHit.point.y;
                     }
                 }
             }

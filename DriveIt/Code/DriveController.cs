@@ -33,6 +33,7 @@ namespace DriveIt
         }
 
         private DriveColliders m_collidersManager = new DriveColliders();
+        private RoadColliders m_roadColliders = new RoadColliders();
         private SpawnParams m_pending = new SpawnParams();   // what the next StartDriving(position, rotation) will spawn
         private SpawnParams m_lastSpawn = null;              // what was most recently spawned, kept across StopDriving
         private VehicleGeneric m_vehicle;
@@ -217,6 +218,7 @@ namespace DriveIt
         public void StopDriving()
         {
             StartCoroutine(m_collidersManager.DisableColliders());
+            StartCoroutine(m_roadColliders.DisableColliders());
             DriveCam.instance?.DisableCam();
             DriveButton.instance?.SetEnable();
             DestroyVehicles();
@@ -252,6 +254,7 @@ namespace DriveIt
             instance = this;
 
             StartCoroutine(m_collidersManager.InitializeColliders());
+            StartCoroutine(m_roadColliders.InitializeColliders());
             enabled = false;
         }
 
@@ -261,6 +264,7 @@ namespace DriveIt
             {
                 m_collidersManager.UpdateColliders(m_vehicle.GetRigidbody().transform);
                 m_collidersManager.UpdateGroundCollider(m_vehicle.GetBoxCollider(), m_vehicleAlt?.GetBoxCollider());
+                m_roadColliders.Update(m_vehicle.GetRigidbody().transform.position);
             }
         }
 
@@ -268,6 +272,7 @@ namespace DriveIt
         {
             StopDriving();
             m_collidersManager.DestroyColliders();
+            m_roadColliders.DestroyColliders();
         }
     }
 }

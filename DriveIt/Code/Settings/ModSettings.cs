@@ -13,6 +13,7 @@ namespace DriveIt.Settings
     {
         public const bool              BUILDINGCOLLISION = true;
         public const bool              VEHICLECOLLISION = false;
+        public const bool              ROADCOLLISION = true;
         public const int               SPEEDUNIT = (int) DriveCommon.SPEEDUNIT_SELECTION.METRIC;
         public const float             MAXVELOCITY = 250f;
         public const bool              AUTOTRANS = true;
@@ -113,6 +114,7 @@ namespace DriveIt.Settings
             #region Default Values
             BuildingCollision = BUILDINGCOLLISION;
             VehicleCollision = VEHICLECOLLISION;
+            RoadCollision = ROADCOLLISION;
             SpeedUnit = SPEEDUNIT;
             Gravity = GRAVITY;
             MaxVelocity = MAXVELOCITY;
@@ -212,6 +214,11 @@ namespace DriveIt.Settings
         public bool XMLVehicleCollision { get => VehicleCollision; set => VehicleCollision = value; }
         [XmlIgnore]
         internal static bool VehicleCollision = VEHICLECOLLISION;
+
+        [XmlElement("RoadCollision")]
+        public bool XMLRoadCollision { get => RoadCollision; set => RoadCollision = value; }
+        [XmlIgnore]
+        internal static bool RoadCollision = ROADCOLLISION;
 
         [XmlElement("SpeedUnit")]
         public int XMLSpeedUnit { get => SpeedUnit; set => SpeedUnit = value; }
