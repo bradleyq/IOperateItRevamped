@@ -33,11 +33,30 @@ namespace DriveIt
     /// exactly through the game's lane beziers (NetLane.m_bezier) - a useful
     /// validation oracle.
     ///
-    /// Colliders live on the "Road" layer and are sampled by MapUtils.CalculateHeight
-    /// via downward raycasts. They are plain static MeshColliders - the same setup as
-    /// the building colliders in DriveColliders - so the player's vehicle and trailer
-    /// hitboxes physically contact road geometry too, while wheel contact stays on the
-    /// analytic/precision-sampled height path.
+    /// Architecture: full-map pre-bake with a persistent cache.
+    ///
+    /// The first drive start bakes every trackable segment of the loaded map into
+    /// m_cacheMeshes (a per-segment-ID mesh cache, unbudgeted one-time pass). The
+    /// cache is owned by this instance, which lives for the whole map load, so it
+    /// survives StopDriving / StartDriving. Subsequent drive starts only validate
+    /// each cached entry against a geometry signature (SegmentSignature) and
+    /// re-bake the entries whose segment changed - an unedited map costs just the
+    /// O(N) comparison pass. Segments created mid-drive are baked into the cache
+    /// on demand when they come near the vehicle.
+    ///
+    /// There is no per-frame build budget: the game has no persistent per-segment
+    /// dirty bit (NetManager.m_updatedSegments is a transient renderer-update queue
+    /// consumed and zeroed every simulation step, and m_buildIndex / m_modifiedIndex
+    /// only advance on a few special AI paths), so the signature comparison IS the
+    /// dirty check and rebuilds are only performed for actually-changed segments.
+    ///
+    /// A small pool of MeshCollider slots (NUM_ROAD_COLLIDERS) holds the colliders
+    /// currently near the vehicle; slots reference cached meshes (they never own
+    /// or destroy them). Colliders live on the "Road" layer and are sampled by
+    /// MapUtils.CalculateHeight via downward raycasts - plain static MeshColliders,
+    /// the same setup as the building colliders in DriveColliders - so the player's
+    /// vehicle and trailer hitboxes physically contact road geometry too, while
+    /// wheel contact stays on the analytic/precision-sampled height path.
     ///
     /// Only Road and PublicTransport service nets are processed (roads + tracks).
     /// Other net types - utility/pipe mods and the like - are skipped at the source;
@@ -52,12 +71,33 @@ namespace DriveIt
         {
             public GameObject gameObject;
             public MeshCollider collider;
+
+            /// <summary>Cache-owned mesh currently assigned to this slot (never destroyed here).</summary>
             public Mesh mesh;
 
             /// <summary>Owning segment, 0 when the slot is free.</summary>
             public ushort segmentId;
 
-            // Rebuild signature: any change invalidates the cooked mesh.
+            /// <summary>Geometry state at the time the slot's mesh was last baked.</summary>
+            public SegmentSignature signature;
+        }
+
+        private const int NUM_ROAD_COLLIDERS = 16;
+        private const float SCAN_RADIUS = 48f;
+        private const float SCAN_RADIUS_SQR = SCAN_RADIUS * SCAN_RADIUS;
+        private const float RESCAN_MOVE_THRESHOLD = 4f;
+        private const float RESCAN_MOVE_THRESHOLD_SQR = RESCAN_MOVE_THRESHOLD * RESCAN_MOVE_THRESHOLD;
+        private const float RESCAN_INTERVAL = 0.25f;
+        private const float GRID_CELL_SIZE = 64f;   // NetManager.m_segmentGrid cell size
+        private const int GRID_CELLS = 270;         // NetManager.m_segmentGrid is 270 x 270
+
+        /// <summary>
+        /// Per-segment geometry state used to decide whether a baked mesh is still valid.
+        /// The game offers no persistent dirty bit to hook, so every geometry-affecting
+        /// field is compared directly; any difference invalidates the cached mesh.
+        /// </summary>
+        private struct SegmentSignature
+        {
             public NetInfo info;
             public uint buildIndex;
             public uint modifiedIndex;
@@ -69,15 +109,12 @@ namespace DriveIt
             public Vector3 endNodePos;
         }
 
-        private const int NUM_ROAD_COLLIDERS = 64;
-        private const float SCAN_RADIUS = 48f;
-        private const float SCAN_RADIUS_SQR = SCAN_RADIUS * SCAN_RADIUS;
-        private const float RESCAN_MOVE_THRESHOLD = 4f;
-        private const float RESCAN_MOVE_THRESHOLD_SQR = RESCAN_MOVE_THRESHOLD * RESCAN_MOVE_THRESHOLD;
-        private const float RESCAN_INTERVAL = 0.25f;
-        private const int MAX_BUILDS_PER_FRAME = 3;
-        private const float GRID_CELL_SIZE = 64f;   // NetManager.m_segmentGrid cell size
-        private const int GRID_CELLS = 270;         // NetManager.m_segmentGrid is 270 x 270
+        /// <summary>
+        /// Full-map baked-mesh cache, keyed by segment ID. Owned by this instance, so
+        /// it survives StopDriving / StartDriving for the whole map load.
+        /// </summary>
+        private Dictionary<ushort, Mesh> m_cacheMeshes;
+        private Dictionary<ushort, SegmentSignature> m_cacheSignatures;
 
         private RoadColliderSlot[] m_slots;
 
@@ -87,7 +124,7 @@ namespace DriveIt
 
         private readonly List<ushort> m_candidates = new List<ushort>(256);
         private readonly HashSet<ushort> m_activeSegments = new HashSet<ushort>();
-        private readonly HashSet<ushort> m_geometrylessSegments = new HashSet<ushort>();
+        private readonly Dictionary<ushort, SegmentSignature> m_geometrylessSegments = new Dictionary<ushort, SegmentSignature>();
 
         /// <summary>
         /// Set up the pooled collider containers. Runs once while driving is set up.
@@ -120,8 +157,66 @@ namespace DriveIt
         }
 
         /// <summary>
-        /// Keep the road colliders around the vehicle up to date: validate and rebuild
-        /// active slots, then stream in newly entered areas on a throttled grid scan.
+        /// Best-effort load-time pre-bake: runs from the mod's OnLevelLoaded hook so the
+        /// one-time full-map bake is absorbed by the map-loading screen instead of the
+        /// first drive start. Only bakes when the net data is actually ready (see
+        /// IsNetDataReady); otherwise it is a no-op that leaves the cache null, so the
+        /// first drive start performs the full pre-bake as a fallback. Returns true when
+        /// a populated cache exists afterwards (either baked now or already baked).
+        /// </summary>
+        public bool TryPreBakeOnMapLoad()
+        {
+            if (m_cacheMeshes != null) return true;   // already baked this map load
+            if (!IsNetDataReady())
+            {
+                Logging.Message("[RoadColliders] Prebake deferred: net data not ready at map load; will bake at first drive start.");
+                return false;
+            }
+            return PreBakeAllSegments();
+        }
+
+        /// <summary>
+        /// True when the game has finished deserializing simulation data (which includes
+        /// the net/segment data) and it is safe to walk NetManager.m_segments.
+        ///
+        /// LoadingManager.m_simulationDataLoaded is the game's canonical "simulation data
+        /// loaded" flag - the game itself gates every simulation-data access behind it
+        /// (e.g. SimulationManager's tick, BuildingManager, GuideTriggerBase). NetManager.
+        /// Deserialize fills m_segments during SimulationManager.Deserialize, which is part
+        /// of that phase, so the flag being set implies the segment buffers are populated.
+        /// The NetManager existence check is a defensive extra guard.
+        /// </summary>
+        private static bool IsNetDataReady()
+        {
+            if (!Singleton<LoadingManager>.exists) return false;
+            if (!Singleton<LoadingManager>.instance.m_simulationDataLoaded) return false;
+            if (!Singleton<NetManager>.exists) return false;
+            NetManager netManager = Singleton<NetManager>.instance;
+            return netManager != null && netManager.m_segments != null;
+        }
+
+        /// <summary>
+        /// Called when driving starts. The first call bakes every trackable segment of
+        /// the loaded map into the cache (one-time); later calls fully refresh it against
+        /// the current map state: re-bake changed segments, evict dead ones, and bake any
+        /// segment that appeared since (so the cache is always complete at drive start).
+        /// </summary>
+        public void OnDrivingStarted()
+        {
+            if (m_cacheMeshes == null)
+            {
+                PreBakeAllSegments();
+            }
+            else
+            {
+                ValidateCache();
+            }
+        }
+
+        /// <summary>
+        /// Keep the road colliders around the vehicle up to date: validate active slots
+        /// (rebuilding changed geometry), then assign newly entered areas from the cache
+        /// on a throttled grid scan.
         /// </summary>
         /// <param name="vehiclePosition">Player vehicle position.</param>
         public void Update(Vector3 vehiclePosition)
@@ -135,8 +230,6 @@ namespace DriveIt
             }
 
             if (!DriveCommon.IsFinite(vehiclePosition)) return;
-
-            int buildBudget = MAX_BUILDS_PER_FRAME;
 
             // ---- 1) Validate active slots: drop out-of-range / deleted segments,
             //         rebuild those whose geometry signature changed. ----
@@ -162,14 +255,13 @@ namespace DriveIt
 
                 m_activeSegments.Add(slot.segmentId);
 
-                if (!SignatureMatches(slot, ref segment) && buildBudget > 0)
+                if (!SignatureMatches(slot.signature, ref segment))
                 {
                     if (!RebuildSlot(slot, ref segment))
                     {
-                        m_geometrylessSegments.Add(slot.segmentId);
+                        m_geometrylessSegments[slot.segmentId] = CaptureSignature(ref segment);
                         ReleaseSlot(slot);
                     }
-                    buildBudget--;
                 }
             }
 
@@ -189,14 +281,15 @@ namespace DriveIt
             m_lastScanPosition = vehiclePosition;
             m_lastScanTime = now;
 
-            ScanAndAssign(vehiclePosition, ref buildBudget);
+            ScanAndAssign(vehiclePosition);
         }
 
         /// <summary>
         /// Scan the segment grid around the vehicle and assign free collider slots to
-        /// nearby segments, nearest first, within the per-frame build budget.
+        /// nearby segments, nearest first. Meshes come from the cache (baked on demand
+        /// for segments created after the pre-bake pass), so there is no build budget.
         /// </summary>
-        private void ScanAndAssign(Vector3 vehiclePosition, ref int buildBudget)
+        private void ScanAndAssign(Vector3 vehiclePosition)
         {
             m_candidates.Clear();
 
@@ -218,7 +311,7 @@ namespace DriveIt
                     while (segmentId != 0)
                     {
                         if (!m_activeSegments.Contains(segmentId)
-                            && !m_geometrylessSegments.Contains(segmentId)
+                            && !IsKnownGeometryless(segmentId)
                             && IsTrackableSegment(segmentId))
                         {
                             ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
@@ -239,7 +332,7 @@ namespace DriveIt
                 return;
             }
 
-            // Nearest first, so limited pools and build budgets degrade gracefully.
+            // Nearest first, so a limited pool degrades gracefully.
             m_candidates.Sort(delegate (ushort a, ushort b)
             {
                 return (GetSegmentMidpointDistanceSqr(a, vehiclePosition)).CompareTo(GetSegmentMidpointDistanceSqr(b, vehiclePosition));
@@ -267,22 +360,49 @@ namespace DriveIt
                     break;
                 }
 
-                if (buildBudget <= 0) break;
-
                 ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
-                if (!TryBuildSlot(freeSlot, segmentId, ref segment))
+                if (!TryAssignSlot(freeSlot, segmentId, ref segment))
                 {
-                    // No renderable segment geometry (e.g. path/quay nets): remember it
-                    // so the scan does not retry it forever.
-                    m_geometrylessSegments.Add(segmentId);
-                    continue;
+                    // No renderable segment geometry (e.g. unreadable template mesh):
+                    // remember it, stamped with the signature it failed under, so the
+                    // scan does not retry it while nothing has changed.
+                    m_geometrylessSegments[segmentId] = CaptureSignature(ref segment);
                 }
-                buildBudget--;
             }
         }
 
         /// <summary>
-        /// Warp the segment's template mesh(s) on the CPU and cook them into the slot.
+        /// True when segmentId is recorded as geometryless AND the record still matches
+        /// the segment's current state - i.e. it is the same failed segment and a retry
+        /// would fail identically, so it can be skipped.
+        ///
+        /// Segment IDs are recycled from a free pool (Array16), so a record whose
+        /// signature no longer matches means the ID was reused for a different segment
+        /// (or the segment was edited). In that case the stale record is dropped and the
+        /// segment is allowed to be retried - this keeps the blacklist correct across ID
+        /// reuse without ever needing a wholesale clear.
+        /// </summary>
+        private bool IsKnownGeometryless(ushort segmentId)
+        {
+            SegmentSignature stored;
+            if (!m_geometrylessSegments.TryGetValue(segmentId, out stored))
+            {
+                return false;
+            }
+
+            ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
+            if (SignatureMatches(stored, ref segment))
+            {
+                return true;
+            }
+
+            // Stale record (ID reused or segment edited): drop it and allow a retry.
+            m_geometrylessSegments.Remove(segmentId);
+            return false;
+        }
+
+        /// <summary>
+        /// Warp the segment's template mesh(s) on the CPU and cook them into the mesh.
         /// Returns false when the segment has no usable geometry.
         /// </summary>
         private static bool BuildSegmentMesh(ushort segmentId, Mesh mesh)
@@ -403,11 +523,11 @@ namespace DriveIt
 
             if (vertices.Count == 0 || triangles.Count == 0) return false;
 
-            // Clear previous contents first: mesh objects are pooled and reused across
-            // segments of different sizes. Assigning a smaller vertex array while stale
-            // triangles still reference higher indices raises "Mesh.vertices is too
-            // small" - Unity validates the existing triangle data against the new vertex
-            // array at assignment time.
+            // Clear previous contents first: cached meshes are rebuilt in place when a
+            // segment changes. Assigning a smaller vertex array while stale triangles
+            // still reference higher indices raises "Mesh.vertices is too small" -
+            // Unity validates the existing triangle data against the new vertex array
+            // at assignment time.
             mesh.Clear();
 
             mesh.vertices = vertices.ToArray();
@@ -416,55 +536,119 @@ namespace DriveIt
             return true;
         }
 
-        private bool TryBuildSlot(RoadColliderSlot slot, ushort segmentId, ref NetSegment segment)
+        /// <summary>
+        /// Assign a cache mesh to a free slot. Bakes into the cache on demand (segment
+        /// created after the pre-bake pass) and rebuilds in place when the cached
+        /// signature no longer matches (map changed mid-drive).
+        /// </summary>
+        private bool TryAssignSlot(RoadColliderSlot slot, ushort segmentId, ref NetSegment segment)
         {
-            if (slot.mesh == null)
+            Mesh cached;
+            if (!m_cacheMeshes.TryGetValue(segmentId, out cached))
             {
-                slot.mesh = new Mesh { name = "RoadColliderMesh" + segmentId };
+                cached = new Mesh { name = "RoadCachedMesh" + segmentId };
+                if (!BuildSegmentMesh(segmentId, cached))
+                {
+                    Object.Destroy(cached);
+                    return false;
+                }
+                m_cacheMeshes.Add(segmentId, cached);
             }
 
-            if (!BuildSegmentMesh(segmentId, slot.mesh)) return false;
+            SegmentSignature sig;
+            m_cacheSignatures.TryGetValue(segmentId, out sig);
+            if (!SignatureMatches(sig, ref segment))
+            {
+                if (!BuildSegmentMesh(segmentId, cached))
+                {
+                    EvictCacheEntry(segmentId);
+                    return false;
+                }
+            }
 
-            CaptureSignature(slot, ref segment);
+            slot.signature = CaptureSignature(ref segment);
+            m_cacheSignatures[segmentId] = slot.signature;
+            slot.mesh = cached;
             slot.segmentId = segmentId;
-            slot.collider.sharedMesh = slot.mesh;
+            slot.collider.sharedMesh = cached;
             slot.gameObject.SetActive(true);
             return true;
         }
 
+        /// <summary>
+        /// Rebuild the cached mesh of an active slot after its signature changed.
+        /// Returns false (and evicts the cache entry) when the geometry became unusable.
+        /// </summary>
         private bool RebuildSlot(RoadColliderSlot slot, ref NetSegment segment)
         {
-            if (slot.mesh == null || !BuildSegmentMesh(slot.segmentId, slot.mesh)) return false;
-            CaptureSignature(slot, ref segment);
+            Mesh mesh = slot.mesh;
+            if (mesh == null || !BuildSegmentMesh(slot.segmentId, mesh))
+            {
+                EvictCacheEntry(slot.segmentId);
+                return false;
+            }
+
+            slot.signature = CaptureSignature(ref segment);
+            m_cacheSignatures[slot.segmentId] = slot.signature;
             return true;
         }
 
-        private static void CaptureSignature(RoadColliderSlot slot, ref NetSegment segment)
+        /// <summary>
+        /// Remove a cache entry and its mesh. Any slot still referencing the mesh is
+        /// released first so no slot ever points at a destroyed mesh.
+        /// </summary>
+        private void EvictCacheEntry(ushort segmentId)
         {
-            NetNode[] nodes = Singleton<NetManager>.instance.m_nodes.m_buffer;
-            slot.info = segment.Info;
-            slot.buildIndex = segment.m_buildIndex;
-            slot.modifiedIndex = segment.m_modifiedIndex;
-            slot.startNode = segment.m_startNode;
-            slot.endNode = segment.m_endNode;
-            slot.flags = segment.m_flags;
-            slot.flags2 = segment.m_flags2;
-            slot.startNodePos = nodes[segment.m_startNode].m_position;
-            slot.endNodePos = nodes[segment.m_endNode].m_position;
+            if (m_slots != null)
+            {
+                for (int i = 0; i < NUM_ROAD_COLLIDERS; i++)
+                {
+                    RoadColliderSlot slot = m_slots[i];
+                    if (slot != null && slot.segmentId == segmentId)
+                    {
+                        slot.mesh = null;
+                        ReleaseSlot(slot);
+                    }
+                }
+            }
+
+            Mesh mesh;
+            if (m_cacheMeshes != null && m_cacheMeshes.TryGetValue(segmentId, out mesh) && mesh != null)
+            {
+                Object.Destroy(mesh);
+            }
+            if (m_cacheMeshes != null) m_cacheMeshes.Remove(segmentId);
+            if (m_cacheSignatures != null) m_cacheSignatures.Remove(segmentId);
         }
 
-        private static bool SignatureMatches(RoadColliderSlot slot, ref NetSegment segment)
+        private static SegmentSignature CaptureSignature(ref NetSegment segment)
         {
             NetNode[] nodes = Singleton<NetManager>.instance.m_nodes.m_buffer;
-            return slot.info == segment.Info
-                && slot.buildIndex == segment.m_buildIndex
-                && slot.modifiedIndex == segment.m_modifiedIndex
-                && slot.startNode == segment.m_startNode
-                && slot.endNode == segment.m_endNode
-                && slot.flags == segment.m_flags
-                && slot.flags2 == segment.m_flags2
-                && slot.startNodePos == nodes[segment.m_startNode].m_position
-                && slot.endNodePos == nodes[segment.m_endNode].m_position;
+            SegmentSignature sig;
+            sig.info = segment.Info;
+            sig.buildIndex = segment.m_buildIndex;
+            sig.modifiedIndex = segment.m_modifiedIndex;
+            sig.startNode = segment.m_startNode;
+            sig.endNode = segment.m_endNode;
+            sig.flags = segment.m_flags;
+            sig.flags2 = segment.m_flags2;
+            sig.startNodePos = nodes[segment.m_startNode].m_position;
+            sig.endNodePos = nodes[segment.m_endNode].m_position;
+            return sig;
+        }
+
+        private static bool SignatureMatches(SegmentSignature sig, ref NetSegment segment)
+        {
+            NetNode[] nodes = Singleton<NetManager>.instance.m_nodes.m_buffer;
+            return sig.info == segment.Info
+                && sig.buildIndex == segment.m_buildIndex
+                && sig.modifiedIndex == segment.m_modifiedIndex
+                && sig.startNode == segment.m_startNode
+                && sig.endNode == segment.m_endNode
+                && sig.flags == segment.m_flags
+                && sig.flags2 == segment.m_flags2
+                && sig.startNodePos == nodes[segment.m_startNode].m_position
+                && sig.endNodePos == nodes[segment.m_endNode].m_position;
         }
 
         /// <summary>
@@ -477,6 +661,13 @@ namespace DriveIt
         {
             ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
             if (segment.Info == null) return false;
+            // Created is set when the segment is built and cleared when its pool slot is
+            // released; without this check a released slot (m_flags == None, stale
+            // m_infoIndex intact) would keep its collider geometry forever.
+            if ((segment.m_flags & NetSegment.Flags.Created) == NetSegment.Flags.None)
+            {
+                return false;
+            }
             if ((segment.m_flags & (NetSegment.Flags.Deleted | NetSegment.Flags.Collapsed | NetSegment.Flags.Flooded)) != NetSegment.Flags.None)
             {
                 return false;
@@ -518,7 +709,6 @@ namespace DriveIt
                 if (slot.segmentId == 0 || slot.mesh == null) continue;
 
                 Bounds bounds = slot.mesh.bounds;
-                DebugHelper.DrawDebugBox(bounds.size, bounds.center, Quaternion.identity, Color.green);
                 DebugHelper.DrawDebugMesh(slot.mesh, Color.cyan);
             }
         }
@@ -534,6 +724,7 @@ namespace DriveIt
 
         /// <summary>
         /// Deactivate all colliders (driving stopped or the setting was disabled).
+        /// The mesh cache is intentionally kept: the next drive start only revalidates it.
         /// </summary>
         public IEnumerator DisableColliders()
         {
@@ -542,20 +733,243 @@ namespace DriveIt
         }
 
         /// <summary>
-        /// Destroy all pooled colliders and meshes.
+        /// Destroy all pooled colliders, meshes and the cache (map unload).
         /// </summary>
         public void DestroyColliders()
         {
-            if (m_slots == null) return;
-            for (int i = 0; i < NUM_ROAD_COLLIDERS; i++)
+            if (m_slots != null)
             {
-                RoadColliderSlot slot = m_slots[i];
-                if (slot == null) continue;
-                if (slot.mesh != null) Object.Destroy(slot.mesh);
-                if (slot.gameObject != null) Object.Destroy(slot.gameObject);
-                m_slots[i] = null;
+                for (int i = 0; i < NUM_ROAD_COLLIDERS; i++)
+                {
+                    RoadColliderSlot slot = m_slots[i];
+                    if (slot == null) continue;
+                    if (slot.gameObject != null) Object.Destroy(slot.gameObject);
+                    m_slots[i] = null;
+                }
+                m_slots = null;
             }
-            m_slots = null;
+
+            if (m_cacheMeshes != null)
+            {
+                foreach (KeyValuePair<ushort, Mesh> entry in m_cacheMeshes)
+                {
+                    if (entry.Value != null) Object.Destroy(entry.Value);
+                }
+                m_cacheMeshes.Clear();
+                m_cacheMeshes = null;
+            }
+            if (m_cacheSignatures != null)
+            {
+                m_cacheSignatures.Clear();
+                m_cacheSignatures = null;
+            }
+        }
+
+        /// <summary>
+        /// Bake every trackable segment in the loaded map into the cache in one
+        /// unbudgeted pass. Scans the whole segment buffer - segment IDs come from a
+        /// recycled slot pool (Array16), so 1..m_segmentCount is not dense, and slot 0
+        /// is the game's reserved null sentinel (the save serializer iterates from
+        /// index 1), so valid live IDs are 1..m_size-1. Only segments that exist in
+        /// the loaded map are baked; nothing is generated.
+        ///
+        /// Logs a two-line report on success and an error (with rollback) on failure:
+        /// a failed bake leaves the cache empty so the first drive start retries it.
+        /// Returns true when the cache is populated afterwards.
+        /// </summary>
+        private bool PreBakeAllSegments()
+        {
+            NetManager netManager = Singleton<NetManager>.instance;
+            if (netManager == null || m_cacheMeshes != null) return m_cacheMeshes != null;
+
+            m_cacheMeshes = new Dictionary<ushort, Mesh>(netManager.m_segmentCount);
+            m_cacheSignatures = new Dictionary<ushort, SegmentSignature>(netManager.m_segmentCount);
+
+            try
+            {
+                System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                int skipped;
+                int built = BakeMissingSegments(out skipped);
+                watch.Stop();
+
+                long totalVertices = 0;
+                long totalTriangles = 0;
+                foreach (KeyValuePair<ushort, Mesh> entry in m_cacheMeshes)
+                {
+                    totalVertices += entry.Value.vertexCount;
+                    totalTriangles += entry.Value.triangles.Length;
+                }
+
+                NetSegment[] buffer = netManager.m_segments.m_buffer;
+                int limit = (int)netManager.m_segments.m_size;
+                if (limit > buffer.Length) limit = buffer.Length;
+
+                long estimatedBytes = totalVertices * 12L + totalTriangles * 4L;
+                Logging.Message(string.Format("[RoadColliders] Prebake: baked {0} / {1} segments ({2} skipped) in {3:F1} ms.",
+                    built, limit - 1, skipped, watch.Elapsed.TotalMilliseconds));
+                Logging.Message(string.Format("[RoadColliders] Prebake: cache ~{0:F2} MB estimated ({1} verts, {2} tris).",
+                    estimatedBytes / (1024.0 * 1024.0), totalVertices, totalTriangles));
+                return true;
+            }
+            catch (System.Exception exception)
+            {
+                // Roll the partial cache back so the state is consistent: the first
+                // drive start then retries the full bake instead of validating a
+                // half-built cache.
+                Logging.Error("[RoadColliders] Prebake failed, cache discarded: ", exception.Message, " | ", exception.StackTrace);
+
+                if (m_cacheMeshes != null)
+                {
+                    foreach (KeyValuePair<ushort, Mesh> entry in m_cacheMeshes)
+                    {
+                        if (entry.Value != null) Object.Destroy(entry.Value);
+                    }
+                    m_cacheMeshes.Clear();
+                    m_cacheMeshes = null;
+                }
+                if (m_cacheSignatures != null)
+                {
+                    m_cacheSignatures.Clear();
+                    m_cacheSignatures = null;
+                }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Bakes every trackable segment that is not yet in the cache. Scans the whole
+        /// segment buffer (IDs come from a recycled slot pool, so 1..m_segmentCount is
+        /// not dense, and slot 0 is the game's reserved null sentinel, so valid live IDs
+        /// are 1..m_size-1). Entries already cached are left untouched, so this is safe
+        /// to run against a populated cache. Returns the number of newly baked segments;
+        /// skipped counts non-trackable slots and failed bakes.
+        /// </summary>
+        private int BakeMissingSegments(out int skipped)
+        {
+            NetManager netManager = Singleton<NetManager>.instance;
+            NetSegment[] buffer = netManager.m_segments.m_buffer;
+            int limit = (int)netManager.m_segments.m_size;
+            if (limit > buffer.Length) limit = buffer.Length;
+
+            int built = 0;
+            skipped = 0;
+
+            for (int i = 1; i < limit; i++)
+            {
+                ushort segmentId = (ushort)i;
+                if (!IsTrackableSegment(segmentId))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                if (m_cacheMeshes.ContainsKey(segmentId)) continue;
+
+                ref NetSegment segment = ref buffer[segmentId];
+                Mesh mesh = new Mesh { name = "RoadCachedMesh" + segmentId };
+                if (BuildSegmentMesh(segmentId, mesh))
+                {
+                    m_cacheMeshes.Add(segmentId, mesh);
+                    m_cacheSignatures.Add(segmentId, CaptureSignature(ref segment));
+                    built++;
+                }
+                else
+                {
+                    Object.DestroyImmediate(mesh);
+                    skipped++;
+                }
+            }
+
+            return built;
+        }
+
+        /// <summary>
+        /// Full refresh of the cache against the current map state: evict entries whose
+        /// segment is gone or no longer trackable, re-bake entries whose geometry
+        /// signature changed, and bake any trackable segment that is missing from the
+        /// cache (built while parked, or recreated after eviction) so the cache is
+        /// complete at drive start. On an unedited map this is a pure comparison pass
+        /// plus the buffer scan, with zero mesh construction.
+        /// </summary>
+        private void ValidateCache()
+        {
+            if (m_cacheMeshes == null) return;
+
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                int unchanged = 0;
+                int rebuilt = 0;
+                int evicted = 0;
+                List<ushort> evictList = new List<ushort>(16);
+                List<ushort> rebuildList = new List<ushort>(16);
+
+                foreach (KeyValuePair<ushort, Mesh> entry in m_cacheMeshes)
+                {
+                    ushort segmentId = entry.Key;
+                    if (!IsTrackableSegment(segmentId))
+                    {
+                        evictList.Add(segmentId);
+                        continue;
+                    }
+
+                    ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
+                    SegmentSignature sig;
+                    m_cacheSignatures.TryGetValue(segmentId, out sig);
+                    if (!SignatureMatches(sig, ref segment))
+                    {
+                        rebuildList.Add(segmentId);
+                    }
+                    else
+                    {
+                        unchanged++;
+                    }
+                }
+
+                foreach (ushort segmentId in evictList)
+                {
+                    EvictCacheEntry(segmentId);
+                    evicted++;
+                }
+
+                foreach (ushort segmentId in rebuildList)
+                {
+                    Mesh mesh;
+                    if (!m_cacheMeshes.TryGetValue(segmentId, out mesh)) continue;
+
+                    ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
+                    if (BuildSegmentMesh(segmentId, mesh))
+                    {
+                        m_cacheSignatures[segmentId] = CaptureSignature(ref segment);
+                        rebuilt++;
+                    }
+                    else
+                    {
+                        // Geometry became unusable (e.g. segment demolished): evict it.
+                        EvictCacheEntry(segmentId);
+                        evicted++;
+                    }
+                }
+
+                // Full refresh: bake trackable segments that appeared since the last
+                // check, so the cache is complete at drive start. The lazy path in
+                // TryAssignSlot then only acts as a safety net for anything created
+                // mid-drive.
+                int skippedNew;
+                int bakedNew = BakeMissingSegments(out skippedNew);
+
+                watch.Stop();
+                Logging.Message(string.Format("[RoadColliders] Cache: {0} unchanged, {1} rebuilt, {2} evicted, {3} new (cache size {4}) in {5:F1} ms.",
+                    unchanged, rebuilt, evicted, bakedNew, m_cacheMeshes.Count, watch.Elapsed.TotalMilliseconds));
+            }
+            catch (System.Exception exception)
+            {
+                // Entries are validated/rebuilt independently and signatures only advance
+                // on success, so a failure here leaves a consistent (if partially stale)
+                // cache; the next drive start retries whatever was left.
+                watch.Stop();
+                Logging.Error("[RoadColliders] Cache validation failed: ", exception.Message, " | ", exception.StackTrace);
+            }
         }
     }
 }

@@ -204,6 +204,11 @@ namespace DriveIt
             m_lastSpawn = p;
             m_pending = p.Clone();
 
+            // First drive start bakes the whole map into the road mesh cache; later
+            // drive starts only re-validate/re-bake changed segments (the cache
+            // survives StopDriving).
+            m_roadColliders.OnDrivingStarted();
+
             if (!alreadyCreated)
             {
                 DriveCam.instance.EnableCam(m_vehicle.GetRigidbody(), m_vehicle.GetBoxCollider().size.z * DEFAULT_CAM_DISTANCE);
@@ -255,6 +260,14 @@ namespace DriveIt
 
             StartCoroutine(m_collidersManager.InitializeColliders());
             StartCoroutine(m_roadColliders.InitializeColliders());
+
+            // Best-effort: bake the road mesh cache during map load so the one-time cost
+            // lands on the loading screen instead of the first drive start. This component
+            // is created from the mod's OnLevelLoaded hook, i.e. once the level has loaded;
+            // TryPreBakeOnMapLoad no-ops (deferring the bake to the first drive start) if
+            // the net data is not ready yet, so this is safe regardless of load ordering.
+            m_roadColliders.TryPreBakeOnMapLoad();
+
             enabled = false;
         }
 
