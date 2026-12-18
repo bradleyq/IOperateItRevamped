@@ -172,6 +172,10 @@ namespace DriveIt
                 MeshCollider meshCollider = gameObject.AddComponent<MeshCollider>();
                 meshCollider.convex = false;
                 meshCollider.enabled = true;
+                PhysicMaterial material = new PhysicMaterial();
+                material.bounciness = 0.05f;
+                material.staticFriction = 0.1f;
+                meshCollider.sharedMaterial = material;
                 gameObject.SetActive(false);
                 m_slots[i] = new ColliderSlot
                 {
@@ -439,6 +443,13 @@ namespace DriveIt
             return false;
         }
 
+        // Only the Road and Building render layer is drivable surface. 
+        // PowerLines catenary, MetroTunnels bores/X-ray preview, and Markers must not enter the collider.
+        private static bool ValidLayer(int layer)
+        {
+            return layer == MapUtils.LAYER_ROAD || layer == MapUtils.LAYER_BUILDINGS;
+        }
+
         /// <summary>
         /// Reads and validates a template mesh's CPU-side arrays. Returns false when
         /// the mesh is unusable (null, unreadable, empty, or out-of-range indices) -
@@ -577,10 +588,7 @@ namespace DriveIt
             for (int e = 0; e < info.m_segments.Length; e++)
             {
                 NetInfo.Segment entry = info.m_segments[e];
-                // Underground/X-ray preview variants render on the MetroTunnels layer
-                // (Custom/Net/Metro material); they are not the visible road surface
-                // and must not enter the collider.
-                if (entry.m_layer == MapUtils.LAYER_UNDERGROUND) continue;
+                if (!ValidLayer(entry.m_layer)) continue;
                 Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
 
                 bool turnAround;
@@ -1740,7 +1748,7 @@ namespace DriveIt
             {
                 NetInfo.Node variant = variants[i];
                 if (variant == null || !variant.m_directConnect) continue;
-                if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
+                if (!ValidLayer(variant.m_layer)) continue;
                 if (variant.m_connectGroup != NetInfo.ConnectGroup.None
                     && (variant.m_connectGroup & info2.m_connectGroup & NetInfo.ConnectGroup.AllGroups) == NetInfo.ConnectGroup.None)
                 {
@@ -1988,7 +1996,7 @@ namespace DriveIt
             {
                 NetInfo.Node variant = variants[i];
                 if (variant == null || variant.m_directConnect) continue;
-                if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
+                if (!ValidLayer(variant.m_layer)) continue;
                 if (!variant.CheckFlags(flags2)) continue;
                 if (!variant.CheckTags(nodeId, ref node)) continue;
 
@@ -2090,7 +2098,7 @@ namespace DriveIt
                 bool turnAround;
                 if (!entry.CheckFlags(bendFlags, eventFlags, out turnAround)) continue;
                 if (entry.m_disableBendNodes) continue;
-                if (entry.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
+                if (!ValidLayer(entry.m_layer)) continue;
 
                 Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
                 if (AppendWarpedTemplate(vertices, triangles, template, patch, turnAround))
@@ -2126,7 +2134,7 @@ namespace DriveIt
                 {
                     NetInfo.Node variant = variants[i];
                     if (variant == null || !variant.m_directConnect) continue;
-                    if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
+                    if (!ValidLayer(variant.m_layer)) continue;
                     if (variant.m_connectGroup != NetInfo.ConnectGroup.None
                         && (variant.m_connectGroup & info.m_connectGroup & NetInfo.ConnectGroup.AllGroups) == NetInfo.ConnectGroup.None)
                     {
@@ -2216,7 +2224,7 @@ namespace DriveIt
                 {
                     NetInfo.Node variant = variants[i];
                     if (variant == null || variant.m_directConnect) continue;
-                    if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
+                    if (!ValidLayer(variant.m_layer)) continue;
                     if (!variant.CheckFlags(nodeFlags)) continue;
 
                     if (AppendWarpedFullTemplate(vertices, triangles, variant.m_nodeMesh, patch))
@@ -2290,10 +2298,8 @@ namespace DriveIt
         ///  1. Entrance band: anything within ~6 m of the -z (tunnel entrance) template end
         ///     whose x span crosses the road (the black entrance wall, always at -z because
         ///     this runs on the raw template before the turn-around mirror).
-        ///  2. Grounded barrier (special case): anywhere on the template, a triangle wider
-        ///     than 6 m, taller than 1 m and with a vertex at ground level (y within +/-1) -
-        ///     a solid wall across the road the asset was never meant to be driven through
-        ///     (e.g. the industry-road slope's full-height wall at z ~ -16).
+        ///  2. Grounded barrier (special case): negative z, a triangle wider
+        ///     than 6 m, taller than 1 m and with a vertex at ground level (y within +/-1)
         /// </summary>
         private static int[] FilterTransitionWalls(Vector3[] verts, int[] tris)
         {
@@ -2334,11 +2340,11 @@ namespace DriveIt
                 // Rule 2 (special case): a wide, tall, perfectly-vertical wall facing +/-z that
                 // touches ground level anywhere on the template is a barrier the asset was never
                 // meant to be driven through - drop it so vehicles pass.
-                if (!drop && xspan > barrierCross)
+                if (!drop && zMin < 0.0f && xspan > barrierCross)
                 {
                     bool touchesGround = Mathf.Abs(a.y) <= groundTolerance
-                        || Mathf.Abs(b.y) <= groundTolerance
-                        || Mathf.Abs(c.y) <= groundTolerance;
+                                      || Mathf.Abs(b.y) <= groundTolerance
+                                      || Mathf.Abs(c.y) <= groundTolerance;
                     float ymin = Mathf.Min(a.y, b.y, c.y);
                     float ymax = Mathf.Max(a.y, b.y, c.y);
                     if (touchesGround && ymax - ymin > barrierMinHeight) drop = true;
