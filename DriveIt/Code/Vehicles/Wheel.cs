@@ -11,13 +11,14 @@ namespace DriveIt.Vehicles
         private const float SLIP_SPEED_REFERENCE_MIN = DriveCommon.LOW_SPEED_SLIP_FLOOR;
         private const float RELAXATION_LENGTH = 0.3f;
         private const float RELAXATION_MIN_SPEED = DriveCommon.LOW_SPEED_HOLD;
-        // Bump-stop limits for suspension travel. Extension is capped at the static sag
-        // (maxExtension); compression is capped at a few times that. Without the upper cap a
-        // ground sample from another map layer (terrain above a tunnel, an overpass, the roof
-        // of a vehicle or building above the wheel) would produce an enormous spring velocity
-        // in a single tick and launch the vehicle out of the world.
+        // Bump-stop limits for suspension travel. Extension is capped at the static sag (maxExtension)
         private const float BUMP_STOP_TRAVEL_MULT = 3.0f;
         private const float BUMP_STOP_MIN_TRAVEL = DriveCommon.ROAD_WALL_HEIGHT;
+        // Rate limit on suspension travel velocity (m/s). 
+        private const float MAX_SPRING_VEL = 10.0f;
+        // Cap on the normal impulse per tick, as a multiple of the wheel's static preload impulse
+        // (springMass * gravity * dt).
+        private const float MAX_IMPULSE_MULT = 10.0f;
 
         public const float GRIP_HIGH_SLIP = 0.5f;
         public const float GRIP_OPTIM_SLIP = 0.2f;
@@ -223,7 +224,8 @@ namespace DriveIt.Vehicles
                 float rawTravel = Vector3.Dot(this.heightSample - originWheelBottom, this.normal) / normDotUp;
                 float maxCompression = Mathf.Max(this.maxExtension * BUMP_STOP_TRAVEL_MULT, BUMP_STOP_MIN_TRAVEL);
                 float travel = Mathf.Clamp(rawTravel, -this.maxExtension, maxCompression);
-                float springVel = (travel - this.travel) / Time.fixedDeltaTime;
+                float springVel = Mathf.Clamp((travel - this.travel) / Time.fixedDeltaTime,
+                    -MAX_SPRING_VEL, MAX_SPRING_VEL);
                 // Exact fixed-step response for a critically damped spring returning
                 // to zero compression. Parameters are calculated per wheel at init.
                 float omega = this.springDamping / (2.0f * Mathf.Max(this.springMass, DriveCommon.FLOAT_ERROR));
@@ -236,12 +238,13 @@ namespace DriveIt.Vehicles
                 this.travel = travel;
                 this.compression = Mathf.Max(travel, 0.0f);
 
-                // The static preload supports this wheel's share of vehicle weight,
-                // keeping the configured zero-compression ride height as the rest
-                // position. Only apply it while the wheel is actually contacting
-                // the sampled surface.
-                float normalImpulse = Mathf.Max((-deltaVel) * this.springMass
-                    + this.springMass * ModSettings.Gravity * Time.fixedDeltaTime, 0.0f);
+                // Static preload impulse for this wheel's share of vehicle weight; also the
+                // reference for the maximum suspension force cap below.
+                float staticImpulse = this.springMass * ModSettings.Gravity * Time.fixedDeltaTime;
+                // Clamp the normal impulse to [0, MAX_IMPULSE_MULT * static] so a sharply compressed
+                // wheel (curb step) cannot launch the vehicle.
+                float normalImpulse = Mathf.Clamp((-deltaVel) * this.springMass + staticImpulse,
+                    0.0f, MAX_IMPULSE_MULT * staticImpulse);
                 if (rawTravel >= -this.maxExtension - 0.01f && normalImpulse > DriveCommon.FLOAT_ERROR)
                 {
                     this.onGround = true;

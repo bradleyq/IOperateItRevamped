@@ -99,8 +99,8 @@ namespace DriveIt
             public ushort id;
         }
 
-        private const int NUM_ROAD_COLLIDERS = 24;
-        private const float SCAN_RADIUS = 64f;
+        private const int NUM_ROAD_COLLIDERS = 32;
+        private const float SCAN_RADIUS = 80f;
         private const float SCAN_RADIUS_SQR = SCAN_RADIUS * SCAN_RADIUS;
         private const float RESCAN_MOVE_THRESHOLD = 4f;
         private const float RESCAN_MOVE_THRESHOLD_SQR = RESCAN_MOVE_THRESHOLD * RESCAN_MOVE_THRESHOLD;

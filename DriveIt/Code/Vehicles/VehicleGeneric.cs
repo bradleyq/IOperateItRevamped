@@ -78,9 +78,9 @@ namespace DriveIt.Vehicles
         private const float TIRE_STATIC_SPEED_HIGH = DriveCommon.LOW_SPEED_STOP;
         // How physical the combined-slip model is per TCS level. More assist keeps lateral grip during wheelspin
         // and lock (stable), less assist lets the wheel's longitudinal slip eat into cornering grip (can rotate).
-        private const float TIRE_DIRECTIONAL_FULL = 0.0f;
-        private const float TIRE_DIRECTIONAL_SPORT = 0.33f;
-        private const float TIRE_DIRECTIONAL_TRACK = 0.66f;
+        private const float TIRE_DIRECTIONAL_FULL = 0.25f;
+        private const float TIRE_DIRECTIONAL_SPORT = 0.50f;
+        private const float TIRE_DIRECTIONAL_TRACK = 0.75f;
         private const float TIRE_DIRECTIONAL_OFF = 1.0f;
 
         private static bool s_first_create = true;

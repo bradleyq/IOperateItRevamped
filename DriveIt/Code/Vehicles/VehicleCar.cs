@@ -83,6 +83,20 @@ namespace DriveIt.Vehicles
             }
         }
 
+        protected override void PhysicsFrictionCalculation(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
+        {
+            base.PhysicsFrictionCalculation(ref vehiclePos, ref vehicleVel, ref vehicleAngularVel, upVec, forwardVec);
+
+            foreach (Wheel w in m_wheelObjects)
+            {
+                if (w.isSteerable)
+                {
+                    float staticf = w.wheelGripCoeffSX;
+                    w.SetFriction(w.wheelGripCoeffSX, w.wheelGripCoeffSZ, Mathf.Lerp(w.wheelGripCoeffKX, w.wheelGripCoeffSX, SteerAssist()), w.wheelGripCoeffKZ);
+                }
+            }
+        }
+
         protected override void PhysicsPreProcess(ref Vector3 vehiclePos, ref Vector3 vehicleVel, ref Vector3 vehicleAngularVel, Vector3 upVec, Vector3 forwardVec)
         {
             bool slipping = false;
@@ -107,6 +121,17 @@ namespace DriveIt.Vehicles
                     m_vehicleRigidBody.constraints = RigidbodyConstraints.FreezeRotationZ;
                     m_constrained = true;
                 }
+            }
+        }
+
+        private static float SteerAssist()
+        {
+            switch (ModSettings.TCSLevel)
+            {
+                case (int)DriveCommon.TRACTIONCTL_LEVEL.FULL: return 1.0f;
+                case (int)DriveCommon.TRACTIONCTL_LEVEL.SPORT: return 0.66f;
+                case (int)DriveCommon.TRACTIONCTL_LEVEL.TRACK: return 0.33f;
+                default: return 0.0f;
             }
         }
     }
