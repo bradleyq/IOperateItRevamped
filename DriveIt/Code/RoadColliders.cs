@@ -99,12 +99,12 @@ namespace DriveIt
             public ushort id;
         }
 
-        private const int NUM_ROAD_COLLIDERS = 16;
-        private const float SCAN_RADIUS = 48f;
+        private const int NUM_ROAD_COLLIDERS = 24;
+        private const float SCAN_RADIUS = 64f;
         private const float SCAN_RADIUS_SQR = SCAN_RADIUS * SCAN_RADIUS;
         private const float RESCAN_MOVE_THRESHOLD = 4f;
         private const float RESCAN_MOVE_THRESHOLD_SQR = RESCAN_MOVE_THRESHOLD * RESCAN_MOVE_THRESHOLD;
-        private const float RESCAN_INTERVAL = 0.25f;
+        private const float RESCAN_INTERVAL = 0.2f;
         private const float GRID_CELL_SIZE = 64f;   // NetManager.m_segmentGrid cell size
         private const int GRID_CELLS = 270;         // NetManager.m_segmentGrid is 270 x 270
 
@@ -447,7 +447,7 @@ namespace DriveIt
         // PowerLines catenary, MetroTunnels bores/X-ray preview, and Markers must not enter the collider.
         private static bool ValidLayer(int layer)
         {
-            return layer == MapUtils.LAYER_ROAD || layer == MapUtils.LAYER_BUILDINGS;
+            return layer == MapUtils.LAYER_ROAD || layer == MapUtils.LAYER_NETBUILDINGS;
         }
 
         /// <summary>

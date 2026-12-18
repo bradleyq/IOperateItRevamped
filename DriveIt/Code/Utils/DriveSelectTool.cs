@@ -47,6 +47,7 @@ namespace DriveIt.Utils
                             netSegment.GetClosestLanePosition(raycastOutput.m_hitPos, NetInfo.LaneType.All, VehicleInfo.VehicleType.All, VehicleInfo.VehicleCategory.All, out Vector3 lanePos, out _, out _, out _);
                             dir = Vector3.Dot(Camera.main.transform.TransformDirection(Vector3.forward), dir) > 0.0f ? dir : -dir;
                             Quaternion rotation = Quaternion.LookRotation(dir);
+                            lanePos.y = MapUtils.CalculateHeight(lanePos, 0.0f, out var _, true);
                             DriveController.instance.StartDriving(lanePos, rotation);
                             ShowToolInfo(false, null, Vector3.zero);
 
@@ -64,7 +65,7 @@ namespace DriveIt.Utils
                     if (e.type == EventType.MouseDown && e.button == 0)
                     {
                         Vector3 position = raycastOutput.m_hitPos;
-                        position.y = MapUtils.TerrainHeight(position, out _);
+                        position.y = MapUtils.CalculateHeight(position, 0.0f, out var _, true);
                         Vector3 normal = MapUtils.TerrainNormal(position, out _);
                         Vector3 dir = Camera.main.transform.TransformDirection(Vector3.forward);
                         dir = Vector3.Cross(dir, normal);

@@ -8,6 +8,7 @@ namespace DriveIt.Utils
 {
     public class MapUtils : ToolBase
     {
+        public const string LAYER_NETBUILDINGS_NAME = "NetBuildings";
         public const string LAYER_UNDERGROUND_NAME = "MetroTunnels";
         public const string LAYER_BUILDINGS_NAME = "Buildings";
         public const string LAYER_VEHICLES_NAME = "Vehicles";
@@ -15,6 +16,7 @@ namespace DriveIt.Utils
         public const string LAYER_IGNORE_NAME = "Ignore";
         public const string LAYER_ROAD_NAME = "Road";
 
+        public static readonly int LAYER_NETBUILDINGS = LayerMask.NameToLayer(LAYER_NETBUILDINGS_NAME); // road buildings (concourse).
         public static readonly int LAYER_UNDERGROUND = LayerMask.NameToLayer(LAYER_UNDERGROUND_NAME); // underground render layer.
         public static readonly int LAYER_BUILDINGS = LayerMask.NameToLayer(LAYER_BUILDINGS_NAME); // building render layer.
         public static readonly int LAYER_VEHICLES = LayerMask.NameToLayer(LAYER_VEHICLES_NAME); // vehicle render layer.
@@ -222,7 +224,7 @@ namespace DriveIt.Utils
                     Vector3 rayOrigin = position + Vector3.up * (objectHeight + ROAD_PRECISION_START_MARGIN);
                     if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit roadHit, objectHeight + ROAD_PRECISION_DEPTH, ROAD_COLLIDER_LAYER_MASK))
                     {
-                        height = roadHit.point.y;
+                        height = Mathf.Max(height, roadHit.point.y);
                     }
                 }
             }
