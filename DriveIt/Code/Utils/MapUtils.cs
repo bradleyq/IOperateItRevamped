@@ -36,11 +36,16 @@ namespace DriveIt.Utils
         private const float ROAD_VALID_LANE_H_DIFF = 0.75f;
 
         // Precise road-surface sampling (RoadColliders): raycast origin above the
-        // sample point, downward depth, and the maximum deviation from the analytic
-        // lane height still accepted as a refinement (rejects overpass decks etc.).
+        // sample point, downward depth (the vehicle-relative height range the
+        // collider may contribute to).
         private const float ROAD_PRECISION_START_MARGIN = 1.0f;
         private const float ROAD_PRECISION_DEPTH = 8.0f;
-        private const float ROAD_PRECISION_TOLERANCE = 2.0f;
+
+        // The terrain/road max clamp (CalculateHeight) is skipped only when the
+        // sample point is inside an underground net the vehicle drives through:
+        // then the terrain above is real but not the vehicle's ground. The margin
+        // keeps a vehicle on the ground directly above a tunnel out of the bypass.
+        private const float UNDERGROUND_TERRAIN_MARGIN = 1.0f;
         private static readonly int ROAD_COLLIDER_LAYER_MASK = LAYER_ROAD >= 0 ? 1 << LAYER_ROAD : 0;
         public static bool RayCast(RaycastInput rayCastInput, out RaycastOutput result)
         {
@@ -120,6 +125,8 @@ namespace DriveIt.Utils
             collisionType = COLLISION_TYPE.GROUND;
 
             float height = TerrainHeight(position, out collisionType);
+            float terrainHeight = height;
+            COLLISION_TYPE terrainType = collisionType;
 
             if (!ignoreColliders 
                 && Physics.Raycast(position + Vector3.up * objectHeight, Vector3.down, out RaycastHit hitInfo, objectHeight - ROAD_RAYCAST_LOWER, LayerMask.GetMask(MapUtils.LAYER_VEHICLES_NAME, MapUtils.LAYER_BUILDINGS_NAME)) 
@@ -207,23 +214,81 @@ namespace DriveIt.Utils
                     }
                 }
 
-                // Precise road surface: refine the sampled height with the warped road
-                // collider (full prefab cross-section) when one is loaded under the
-                // sample point. Falls back to the analytic lane height when no collider
-                // is present or the first hit is inconsistent with it (e.g. an overpass
-                // deck above a lower road).
+                // Precise road surface: the baked collider (full prefab cross-section)
+                // is the source of truth - take the nearest hit below the sample point
+                // as-is. 
                 if (ModSettings.RoadCollision && !ignoreColliders && ROAD_COLLIDER_LAYER_MASK != 0)
                 {
                     Vector3 rayOrigin = position + Vector3.up * (objectHeight + ROAD_PRECISION_START_MARGIN);
-                    if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit roadHit, objectHeight + ROAD_PRECISION_DEPTH, ROAD_COLLIDER_LAYER_MASK)
-                        && Mathf.Abs(roadHit.point.y - height) < ROAD_PRECISION_TOLERANCE)
+                    if (Physics.Raycast(rayOrigin, Vector3.down, out RaycastHit roadHit, objectHeight + ROAD_PRECISION_DEPTH, ROAD_COLLIDER_LAYER_MASK))
                     {
                         height = roadHit.point.y;
                     }
                 }
             }
 
+            // Never below terrain: unless the sample point sits on a surface the game
+            // itself treats as the visible ground (terrain-clip zone or underground
+            // net), the final height is the highest of the terrain and whatever the
+            // road data produced.
+            if ((segmentId == 0 || !IsGroundOverride(segmentId, terrainHeight, position))
+                && height < terrainHeight)
+            {
+                height = terrainHeight;
+                collisionType = terrainType;
+            }
+
             return height;
+        }
+
+        /// <summary>
+        /// True when the road under the sample point is the visible ground even
+        /// though it lies below the terrain height sample:
+        /// 1. Terrain-clip zone - the game stamps clip masks (TerrainModify
+        ///    Surface.Clip, for m_clipTerrain nets) into the detail surface cells
+        ///    and the terrain shader hides the terrain there, so the road is the
+        ///    visible surface and must never be clamped away.
+        /// 2. Underground-net declaration - the net's AI says underground, the net
+        ///    lives on the MetroTunnels item layer, its per-net instance flags
+        ///    (m_setVehicleFlags / m_setCitizenFlags) carry Underground or
+        ///    Transition, or an endpoint node carries the Underground flag (set
+        ///    when the node is more than 8 m below terrain). The margin test keeps
+        ///    a vehicle on the ground directly above a tunnel using the terrain
+        ///    instead of the buried net.
+        /// </summary>
+        private static bool IsGroundOverride(ushort segmentId, float terrainHeight, Vector3 position)
+        {
+            TerrainManager tm = Singleton<TerrainManager>.instance;
+            if (tm != null)
+            {
+                int cx = Mathf.Clamp((int)((position.x + 8640f) * 0.25f), 0, 4319);
+                int cz = Mathf.Clamp((int)((position.z + 8640f) * 0.25f), 0, 4319);
+                if (tm.GetSurfaceCell(cx, cz).m_clipped > 0) return true;
+            }
+
+            if (segmentId != 0 && terrainHeight > position.y + UNDERGROUND_TERRAIN_MARGIN)
+            {
+                ref NetSegment segment = ref Singleton<NetManager>.instance.m_segments.m_buffer[segmentId];
+                NetInfo info = segment.Info;
+                if (info != null)
+                {
+                    if (info.m_netAI != null && info.m_netAI.IsUnderground()) return true;
+                    if (info.m_class?.m_layer == ItemClass.Layer.MetroTunnels) return true;
+                    // Per-net instance declarations: normal roads carry none, slope
+                    // segments Transition, proper tunnels Underground (both flags
+                    // agree; either is sufficient).
+                    if ((info.m_setVehicleFlags & (Vehicle.Flags.Underground | Vehicle.Flags.Transition)) != 0
+                        || (info.m_setCitizenFlags & (CitizenInstance.Flags.Underground | CitizenInstance.Flags.Transition)) != 0) return true;
+                    for (int e = 0; e < 2; e++)
+                    {
+                        ushort nodeId = e == 0 ? segment.m_startNode : segment.m_endNode;
+                        if (nodeId == 0) continue;
+                        ref NetNode node = ref Singleton<NetManager>.instance.m_nodes.m_buffer[nodeId];
+                        if ((node.m_flags & NetNode.Flags.Underground) != 0) return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static void GetClosestLanePositionOnNodeFiltered(ushort currNodeId, ushort currSegmentId, ushort currLaneId, Vector3 inPos, ref Vector3 currClosest)

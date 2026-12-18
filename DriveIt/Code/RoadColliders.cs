@@ -568,9 +568,19 @@ namespace DriveIt
             List<Vector3> vertices = new List<Vector3>(512);
             List<int> triangles = new List<int>(1024);
 
+            // Transition-segment discriminator: slope/transition nets carry Vehicle/Citizen
+            // flags == Transition, proper tunnel bores carry Underground, overground
+            // carries None. Underground wins, so only segments with Transition set and
+            // Underground clear get the entrance-wall filter.
+            bool transitionWalls = IsTransitionSegment(info);
+
             for (int e = 0; e < info.m_segments.Length; e++)
             {
                 NetInfo.Segment entry = info.m_segments[e];
+                // Underground/X-ray preview variants render on the MetroTunnels layer
+                // (Custom/Net/Metro material); they are not the visible road surface
+                // and must not enter the collider.
+                if (entry.m_layer == MapUtils.LAYER_UNDERGROUND) continue;
                 Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
 
                 bool turnAround;
@@ -587,7 +597,9 @@ namespace DriveIt
                 // renderer subtracts the midpoint when packing the control matrices
                 // and adds it back through ObjectToWorld - adding it a second time
                 // would offset every mesh by its segment's world position.)
-                AppendWarpedTemplate(vertices, triangles, template, patch, turnAround);
+                // The transition "black wall" filter only runs for slope/transition
+                // segments (see transitionWalls above), never for tunnel bores.
+                AppendWarpedTemplate(vertices, triangles, template, patch, turnAround, transitionWalls);
             }
 
             if (vertices.Count == 0 || triangles.Count == 0) return false;
@@ -1728,6 +1740,7 @@ namespace DriveIt
             {
                 NetInfo.Node variant = variants[i];
                 if (variant == null || !variant.m_directConnect) continue;
+                if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
                 if (variant.m_connectGroup != NetInfo.ConnectGroup.None
                     && (variant.m_connectGroup & info2.m_connectGroup & NetInfo.ConnectGroup.AllGroups) == NetInfo.ConnectGroup.None)
                 {
@@ -1975,6 +1988,7 @@ namespace DriveIt
             {
                 NetInfo.Node variant = variants[i];
                 if (variant == null || variant.m_directConnect) continue;
+                if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
                 if (!variant.CheckFlags(flags2)) continue;
                 if (!variant.CheckTags(nodeId, ref node)) continue;
 
@@ -2076,6 +2090,7 @@ namespace DriveIt
                 bool turnAround;
                 if (!entry.CheckFlags(bendFlags, eventFlags, out turnAround)) continue;
                 if (entry.m_disableBendNodes) continue;
+                if (entry.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
 
                 Mesh template = entry.m_segmentMesh != null ? entry.m_segmentMesh : entry.m_mesh;
                 if (AppendWarpedTemplate(vertices, triangles, template, patch, turnAround))
@@ -2111,6 +2126,7 @@ namespace DriveIt
                 {
                     NetInfo.Node variant = variants[i];
                     if (variant == null || !variant.m_directConnect) continue;
+                    if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
                     if (variant.m_connectGroup != NetInfo.ConnectGroup.None
                         && (variant.m_connectGroup & info.m_connectGroup & NetInfo.ConnectGroup.AllGroups) == NetInfo.ConnectGroup.None)
                     {
@@ -2200,6 +2216,7 @@ namespace DriveIt
                 {
                     NetInfo.Node variant = variants[i];
                     if (variant == null || variant.m_directConnect) continue;
+                    if (variant.m_layer == MapUtils.LAYER_UNDERGROUND) continue; // X-ray preview variant
                     if (!variant.CheckFlags(nodeFlags)) continue;
 
                     if (AppendWarpedFullTemplate(vertices, triangles, variant.m_nodeMesh, patch))
@@ -2247,11 +2264,112 @@ namespace DriveIt
         /// the template index order is reused as-is (MeshCollider raycasts hit both
         /// sides anyway).
         /// </summary>
-        private static bool AppendWarpedTemplate(List<Vector3> vertices, List<int> triangles, Mesh template, WarpPatch patch, bool mirror)
+        /// <summary>
+        /// Transition-segment discriminator: slope/transition nets carry Vehicle/Citizen
+        /// flags == Transition, proper tunnel bores carry Underground, overground carries
+        /// None. Underground wins, so a transition segment has Transition set and
+        /// Underground clear on both flag sets.
+        /// </summary>
+        private static bool IsTransitionSegment(NetInfo info)
+        {
+            if (info == null) return false;
+            Vehicle.Flags vFlags = info.m_setVehicleFlags;
+            CitizenInstance.Flags cFlags = info.m_setCitizenFlags;
+            if ((vFlags & Vehicle.Flags.Underground) != 0) return false;   // proper tunnel bore
+            if ((cFlags & CitizenInstance.Flags.Underground) != 0) return false;
+            return (vFlags & Vehicle.Flags.Transition) != 0
+                || (cFlags & CitizenInstance.Flags.Transition) != 0;
+        }
+
+        /// <summary>
+        /// Geometric filter for walls baked into the vanilla tunnel-slope (transition)
+        /// templates that seal the road in the collider but are not drivable surface.
+        /// Detected by geometry alone (no texture access); only runs for transition (slope)
+        /// segments. Two independent rules - either drops a triangle whose face normal lies
+        /// along +/-z (perfectly vertical, facing along the road):
+        ///  1. Entrance band: anything within ~6 m of the -z (tunnel entrance) template end
+        ///     whose x span crosses the road (the black entrance wall, always at -z because
+        ///     this runs on the raw template before the turn-around mirror).
+        ///  2. Grounded barrier (special case): anywhere on the template, a triangle wider
+        ///     than 6 m, taller than 1 m and with a vertex at ground level (y within +/-1) -
+        ///     a solid wall across the road the asset was never meant to be driven through
+        ///     (e.g. the industry-road slope's full-height wall at z ~ -16).
+        /// </summary>
+        private static int[] FilterTransitionWalls(Vector3[] verts, int[] tris)
+        {
+            float zMin = float.MaxValue;
+            for (int i = 0; i < verts.Length; i++)
+            {
+                float z = verts[i].z;
+                if (z < zMin) zMin = z;
+            }
+
+            const float endBand = 6f;            // rule 1: entrance walls sit within this distance of the -z end
+            const float minCross = 1f;           // rule 1: minimum x span to count as crossing the road
+            const float barrierCross = 6f;       // rule 2: triangle must be wider than this
+            const float barrierMinHeight = 1f;   // rule 2: triangle must be taller than this
+            const float groundTolerance = 1f;    // rule 2: a vertex counts as ground level within this
+
+            int triCount = tris.Length / 3;
+            bool[] candidate = new bool[triCount];
+            bool any = false;
+
+            for (int t = 0; t < triCount; t++)
+            {
+                Vector3 a = verts[tris[t * 3]], b = verts[tris[t * 3 + 1]], c = verts[tris[t * 3 + 2]];
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                float len = n.magnitude;
+                if (len < 1e-6f) continue;
+                n /= len;
+                // walls of interest are perfectly vertical with the normal exactly along +/-z
+                if (Mathf.Abs(n.z) <= 0.95f || Mathf.Abs(n.y) >= 0.05f) continue;   // not a vertical wall facing along the road
+
+                float xspan = Mathf.Max(a.x, b.x, c.x) - Mathf.Min(a.x, b.x, c.x);
+                bool drop = false;
+
+                // Rule 1: the black entrance wall within the -z end band.
+                float cz = (a.z + b.z + c.z) / 3f;
+                if (cz < zMin + endBand && xspan >= minCross) drop = true;
+
+                // Rule 2 (special case): a wide, tall, perfectly-vertical wall facing +/-z that
+                // touches ground level anywhere on the template is a barrier the asset was never
+                // meant to be driven through - drop it so vehicles pass.
+                if (!drop && xspan > barrierCross)
+                {
+                    bool touchesGround = Mathf.Abs(a.y) <= groundTolerance
+                        || Mathf.Abs(b.y) <= groundTolerance
+                        || Mathf.Abs(c.y) <= groundTolerance;
+                    float ymin = Mathf.Min(a.y, b.y, c.y);
+                    float ymax = Mathf.Max(a.y, b.y, c.y);
+                    if (touchesGround && ymax - ymin > barrierMinHeight) drop = true;
+                }
+
+                if (drop)
+                {
+                    candidate[t] = true;
+                    any = true;
+                }
+            }
+
+            if (!any) return tris;   // nothing to drop
+
+            List<int> kept = new List<int>(tris.Length);
+            for (int t = 0; t < triCount; t++)
+            {
+                if (candidate[t]) continue;
+                kept.Add(tris[t * 3]);
+                kept.Add(tris[t * 3 + 1]);
+                kept.Add(tris[t * 3 + 2]);
+            }
+            return kept.ToArray();
+        }
+
+        private static bool AppendWarpedTemplate(List<Vector3> vertices, List<int> triangles, Mesh template, WarpPatch patch, bool mirror, bool filterWalls = false)
         {
             Vector3[] templateVerts;
             int[] templateTris;
             if (!TryReadTemplate(template, out templateVerts, out templateTris)) return false;
+            if (filterWalls) templateTris = FilterTransitionWalls(templateVerts, templateTris);
 
             int vertexOffset = vertices.Count;
             for (int i = 0; i < templateVerts.Length; i++)

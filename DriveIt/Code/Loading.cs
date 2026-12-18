@@ -33,6 +33,9 @@ namespace DriveIt
                 gameObject.AddComponent<DriveButton>();
                 gameObject.AddComponent<DriveController>();
                 gameObject.AddComponent<DriveCam>();
+#if DRIVEIT_DEBUG
+                gameObject.AddComponent<StateProbe>();
+#endif
             }
         }
 
